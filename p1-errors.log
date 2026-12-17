@@ -1,0 +1,25 @@
+构建参数 mainBundleCompressionType (merge_dep) 校验失败,  compression type(undefined) is invalid for this platform!, 将会使用默认值 "merge_dep"
+Warn: [Assets] [RB] Build statistics diagnostic. stage=init reason=device-id type=Error
+    at console.warn (E:\cocosCreator\Creator\3.8.5\resources\app.asar\node_modules\@sentry\src\instrument\console.ts:40:20)
+    at NewConsole.warn (E:\cocosCreator\Creator\3.8.5\resources\app.asar\builtin\asset-db\dist\worker\console.ccc:1:1510)
+    at NewConsole.warn (E:\cocosCreator\Creator\3.8.5\resources\app.asar\builtin\builder\dist\worker\console.ccc:1:2337)
+    at _0xa885ca (C:\Users\Administrator\.CocosCreator\builtin-extensions\3.8.5\runtime-bridge\build-tracker.cjs:1:9144)
+    at _0x4fdc94 (C:\Users\Administrator\.CocosCreator\builtin-extensions\3.8.5\runtime-bridge\build-tracker.cjs:1:13434)
+    at Object._0x1d52c4 [as begin] (C:\Users\Administrator\.CocosCreator\builtin-extensions\3.8.5\runtime-bridge\build-tracker.cjs:1:17901)
+    at _0x244f15 (C:\Users\Administrator\.CocosCreator\builtin-extensions\3.8.5\runtime-bridge\hooks.cjs:29:715)
+    at C:\Users\Administrator\.CocosCreator\builtin-extensions\3.8.5\runtime-bridge\hooks.cjs:29:1127
+    at BuildTask.handleHook (E:\cocosCreator\Creator\3.8.5\resources\app.asar\builtin\builder\dist\worker\builder\index.ccc:1:13901)
+    at BuildTask.runPluginTask (E:\cocosCreator\Creator\3.8.5\resources\app.asar\builtin\builder\dist\worker\builder\manager\task-base.ccc:1:1203)
+    at BuildTask.run (E:\cocosCreator\Creator\3.8.5\resources\app.asar\builtin\builder\dist\worker\builder\index.ccc:1:3417)
+    at build (E:\cocosCreator\Creator\3.8.5\resources\app.asar\builtin\builder\dist\worker\index.ccc:1:4259)
+    at Ipc.<anonymous> (E:\cocosCreator\Creator\3.8.5\resources\app.asar\builtin\builder\dist\worker\msg-util.ccc:1:210)
+2026-12-16 22:11:26 - warn: [RB] Build statistics diagnostic. stage=init reason=device-id type=Error
+
+Warn: [Assets] [RB] Build statistics unconfirmed. Continuing build. build_flow_id=8312239191e3c138bac55c9555d6e626
+    at console.warn (E:\cocosCreator\Creator\3.8.5\resources\app.asar\node_modules\@sentry\src\instrument\console.ts:40:20)
+    at NewConsole.warn (E:\cocosCreator\Creator\3.8.5\resources\app.asar\builtin\asset-db\dist\worker\console.ccc:1:1510)
+    at NewConsole.warn (E:\cocosCreator\Creator\3.8.5\resources\app.asar\builtin\builder\dist\worker\console.ccc:1:2337)
+    at C:\Users\Administrator\.CocosCreator\builtin-extensions\3.8.5\runtime-bridge\build-tracker.cjs:1:21883
+    at processTicksAndRejections (node:internal/process/task_queues:95:5)
+2026-12-16 22:11:36 - warn: [RB] Build statistics unconfirmed. Continuing build. build_flow_id=8312239191e3c138bac55c9555d6e626
+

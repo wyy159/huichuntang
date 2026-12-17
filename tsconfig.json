@@ -1,0 +1,11 @@
+{
+  /* Base configuration. Do not edit this field. */
+  "extends": "./temp/tsconfig.cocos.json",
+  // Creator imports gameplay scripts from assets. Art studies and build caches are not game modules.
+  "include": ["assets/**/*.ts"],
+
+  /* Add your custom configuration here. */
+  "compilerOptions": {
+    "strict": false
+  }
+}

@@ -1,0 +1,89 @@
+截图目录 F:\AI WorkSpace\回春堂-codex\HuiChunTang3D\design\P1-paper-props
+空等 120 秒 {
+  number: 1,
+  target: 7,
+  arrived: 3,
+  served: 0,
+  declined: 0,
+  closed: false,
+  stock: [
+    4, 4, 3, 4, 4, 3, 4, 4, 3,
+    4, 4, 3, 4, 4, 3, 4, 4, 3,
+    4, 4, 3, 4, 4, 3, 4, 4, 3,
+    4, 4, 3
+  ],
+  cash: 0,
+  counts: [ 0, 0, 0 ],
+  gross: 0,
+  slips: [ '1  药包', '2  香贴', '3  代煎' ],
+  ledger: false,
+  action: '查看 1 号药单',
+  hint: '点药单选客人，或按顺序接单'
+}
+首日结束 {
+  number: 1,
+  target: 7,
+  arrived: 7,
+  served: 7,
+  declined: 0,
+  closed: true,
+  stock: [
+    1, 0, 1, 1, 0, 0, 4, 4, 3,
+    4, 4, 3, 4, 4, 3, 4, 4, 3,
+    4, 4, 3, 4, 4, 3, 4, 4, 3,
+    4, 4, 3
+  ],
+  cash: 338,
+  counts: [ 3, 2, 2 ],
+  gross: 338,
+  slips: [],
+  ledger: true,
+  action: '准备收铺',
+  hint: '客人离店后结账'
+}
+次日婉拒一单 {
+  number: 2,
+  target: 10,
+  arrived: 4,
+  served: 0,
+  declined: 1,
+  closed: false,
+  stock: [
+    1, 1, 1, 1, 1, 1, 4, 4, 3,
+    4, 4, 3, 4, 4, 3, 4, 4, 3,
+    4, 4, 3, 4, 4, 3, 4, 4, 3,
+    4, 4, 3
+  ],
+  cash: 338,
+  counts: [ 0, 0, 0 ],
+  gross: 0,
+  slips: [ '1  药包', '2  香贴', '3  缺货' ],
+  ledger: false,
+  action: '查看 2 号药单',
+  hint: '点药单选客人，或按顺序接单'
+}
+伙计、补货、混合日结 {
+  number: 2,
+  target: 10,
+  arrived: 10,
+  served: 9,
+  declined: 1,
+  closed: true,
+  stock: [
+    0, 0, 0, 1, 0, 0, 3, 1, 1,
+    1, 2, 1, 4, 4, 3, 4, 4, 3,
+    4, 4, 3, 4, 4, 3, 4, 4, 3,
+    4, 4, 3
+  ],
+  cash: 523,
+  counts: [ 3, 3, 3 ],
+  gross: 457,
+  slips: [],
+  ledger: true,
+  action: '准备收铺',
+  hint: '客人离店后结账',
+  purchases: 32,
+  helper: '回药柜',
+  staff: 2
+}
+经营和抓药测试通过

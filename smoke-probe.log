@@ -1,0 +1,23 @@
+截图目录 F:\AI WorkSpace\回春堂-codex\HuiChunTang3D\design\PaperCheck
+空等 120 秒 {
+  number: 1,
+  target: 7,
+  arrived: 3,
+  served: 0,
+  declined: 0,
+  closed: false,
+  stock: [
+    4, 4, 3, 4, 4, 3, 4, 4, 3,
+    4, 4, 3, 4, 4, 3, 4, 4, 3,
+    4, 4, 3, 4, 4, 3, 4, 4, 3,
+    4, 4, 3
+  ],
+  cash: 0,
+  counts: [ 0, 0, 0 ],
+  gross: 0,
+  slips: [ '1  药包', '2  香贴', '3  代煎' ],
+  ledger: false,
+  action: '查看 1 号药单',
+  hint: '点药单选客人，或按顺序接单'
+}
+经营和抓药测试通过

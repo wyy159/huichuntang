@@ -1,0 +1,51 @@
+// The courtyard is painted in display space. Keep its baked lighting and mesh depth.
+CCEffect %{
+  techniques:
+  - passes:
+    - vert: courtyard-vs:vert
+      frag: courtyard-fs:frag
+      rasterizerState: { cullMode: none }
+      depthStencilState: { depthTest: true, depthWrite: true }
+      properties:
+        mainTexture: { value: grey }
+        daylight: { value: [0, 0, 0, 0] }
+}%
+
+CCProgram courtyard-vs %{
+  precision highp float;
+  #include <builtin/uniforms/cc-global>
+  #include <builtin/uniforms/cc-local>
+  in vec3 a_position;
+  in vec2 a_texCoord;
+  out vec2 v_uv;
+  out vec2 v_court;
+  vec4 vert () {
+    v_uv = a_texCoord;
+    vec4 pos = cc_matWorld * vec4(a_position, 1.0);
+    // Furniture has its own UV atlas. Keep the colour grade anchored to the room.
+    vec3 rightAxis = normalize(vec3(22.0, 0.0, -10.0));
+    vec3 upAxis = cross(normalize(vec3(10.0, 19.0, 22.0)), rightAxis);
+    v_court = vec2(0.5 + dot(pos.xyz, rightAxis)/26.0, 0.5 - dot(pos.xyz, upAxis)/18.0);
+    return cc_matProj * (cc_matView * pos);
+  }
+}%
+
+CCProgram courtyard-fs %{
+  precision highp float;
+  uniform sampler2D mainTexture;
+  uniform Atmosphere { vec4 daylight; };
+  in vec2 v_uv;
+  in vec2 v_court;
+  vec4 frag () {
+    vec4 src = texture(mainTexture, v_uv);
+    vec3 color = src.rgb;
+    // Only the courtyard material receives this grade. Keep cabinet papers neutral.
+    float glow = smoothstep(0.55, 1.0, color.r) * smoothstep(0.26, 0.72, color.g);
+    float sun = clamp(1.3 - v_court.x - 0.52*v_court.y,0.0,1.0);
+    vec3 dawn = color * vec3(1.03,0.93,0.85) + vec3(.024,.018,.055)
+              + vec3(.19,.13,.05)*sun;
+    vec3 dusk = color * vec3(.68,.56,.69) + vec3(.034,.013,.076)
+              + glow * vec3(.36,.19,.012) + sun * vec3(.11,.02,.01);
+    return vec4(mix(mix(color,dawn,daylight.x),dusk,daylight.y),src.a);
+  }
+}%
