@@ -118,12 +118,30 @@ export class Cabinet extends Component {
     onDisable() {
         if(this.modelRoot)this.modelRoot.active=false;
     }
+    onDestroy(){
+        if(!this.art)return;
+        for(const key of ['cabinet','tray','herbs','desk'] as const){
+            this.art[key].brass?.destroy();
+            this.art[key].paint.destroy();
+        }
+    }
 
     private day!: Day;
     private order: Order | null = null;
     private selected = herbs.map(() => 0);
     private drafts=new WeakMap<Order,number[]>();
     private onDraftChanged?:()=>void;
+
+    hasDraft(order:Order){
+        return order.stage==='accepted'&&!!this.drafts.get(order)?.some(n=>n>0);
+    }
+    // 换到已煎好的单子时和点「回药铺」走同一条路径，纸上份数仍归原单。
+    leaveForSoup(){
+        if(!this.node.activeInHierarchy||!this.order)return;
+        const serial=this.order.serial;
+        this.closePanel(false);
+        return serial;
+    }
 
     // 抓错或多抓的药也在纸上，不能只保存方笺所列的药味。新接单会锁定
     // 一部分库存，和重新打开药柜一样，只保留本单当前仍能取到的量。
@@ -276,7 +294,9 @@ export class Cabinet extends Component {
     }
 
     private render() {
-        herbs.forEach((_,i)=>this.model.fill(i,this.available(i)-this.selected[i]));
+        const o=this.order!;
+        // 只提示本单尚缺的药味。退回、清空、切单续抓都由当前纸上的实际份数决定。
+        herbs.forEach((_,i)=>this.model.fill(i,this.available(i)-this.selected[i],this.selected[i]<o.need[i]));
         const id=this.opened;
         this.herbHit.active=this.trayFace.active=id>=0;
         if(id>=0){
@@ -298,7 +318,6 @@ export class Cabinet extends Component {
         this.paperHint.node.active=!this.pickedIds.length;
         this.resize();
         this.placeStacks();
-        const o=this.order!;
         let required=0;
         o.items.forEach((i,j)=>{
             const n=this.selected[i],need=o.need[i];

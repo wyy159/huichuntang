@@ -189,6 +189,8 @@ const arrowNode=node('GuideArrow',hud);
 ui(arrowNode,104,108);
 const arrowGraphics=graphics(arrowNode);
 
+// 点击区域跟随小案上的实际汤碗。药单、客人和工具栏在它上面，保持各自的点按优先级。
+const bowlTarget=node('BowlTarget',hud,{active:false});ui(bowlTarget,72,66);
 const slipsWrap=node('Slips',hud);
 ui(slipsWrap,1280,720);
 const slips=['1  药包','2  香贴','3  代煎'].map((text,j)=>tag(slipsWrap,'Slip'+(j+1),{
@@ -208,7 +210,18 @@ const hireTag=tag(hud,'HireBadge',{x:551,y:321,w:137,h:46,fill:'#193d39',size:21
 const helperTag=tag(hud,'HelperTag',{x:0,y:120,w:115,h:36,fill:'#28536d',size:18,text:'待命',active:false});
 const noticeTag=tag(hud,'NoticeToast',{x:0,y:-252,w:396,h:40,fill:'#773c21',size:19,text:'1 号取走药包    +19 文',active:false});
 const actionTag=tag(hud,'ActionButton',{x:345,y:-315,w:251,h:50,fill:'#ac4124',size:23,text:'查看药单',bold:true});
-const stoveTag=tag(hud,'StoveTag',{x:230,y:40,w:178,h:40,fill:'#243833eb',size:19,text:'煎制中',labelX:17,labelW:139,active:false});
+// 正在煎的药和煎好待取的药分行显示。每个待取签都绑定一张药单。
+const stoveTag=tag(hud,'StoveTag',{x:230,y:40,w:180,h:48,fill:'#163f37f7',size:20,text:'3 号 · 还需 20 秒',
+ labelX:18,labelY:3,labelW:132,labelH:32,active:false,bold:true});
+const stoveLine=node('Progress',stoveTag.rootId,{x:17,y:-14});
+ui(stoveLine,124,5);graphics(stoveLine);
+const {capacity}=require('./load-day.cjs');
+const readyTags=Array.from({length:capacity},(_,i)=>{
+ const t=tag(hud,'ReadySoup'+(i+1),{x:230,y:94+54*i,w:180,h:48,fill:'#f5d99e',size:21,text:'3 号 · 取汤 ›',
+  labelX:18,labelW:132,labelColor:'#77311a',active:false,bold:true});
+ objects[t.badgeId].variant='paper';
+ return ref(t.labelId);
+});
 const postTag=tag(hud,'HeldTag',{x:20,y:60,w:72,h:38,fill:'#ae4427',size:22,text:'1',labelX:15,labelW:46,active:false});
 
 const zoomWrap=node('ZoomControls',hud);
@@ -349,7 +362,8 @@ function cabinetTag(parent,name,variant,options){
  objects[t.badgeId].variant=variant;
  return t;
 }
-const heatTag=cabinetTag(side,'CabinetHeat','classic',{y:ribbonY,w:shelf.column-32,h:50,fill:'#184337',size:21,text:'炉上煎药中',active:false});
+const heatTag=cabinetTag(side,'CabinetHeat','classic',{y:ribbonY,w:shelf.column-32,h:50,fill:'#184337',size:21,text:'炉上煎药中',
+ labelX:17,labelW:shelf.column-78,active:false});
 const [prevPage,nextPage]=[-1,1].map(dir=>{
  const arrow=node(dir<0?'PrevPaper':'NextPaper',wrapping,{x:dir*shelf.arrowX,active:false});
  ui(arrow,arrowHitWidth,92);
@@ -373,6 +387,7 @@ const phaseArt=graphics(skyIcon);
 const layoutUi=require('./layout.cjs')({overlay,hud,node,ui,tag,plate,label,graphics,objects});
 const saves=require('./saves.cjs')({overlay,hud,node,ui,tag,plate,label,graphics,objects});
 const hallProps={
+ readyTags,bowlTarget:ref(bowlTarget),
  savePanel:ref(saves.panel),saveButton:ref(saves.button),
  layoutPanel:ref(layoutUi.panel),layoutButton:ref(layoutUi.open),
  journalPanel:ref(journalPanel),journalButton:ref(journalButton),rumorLabel:ref(rumor),

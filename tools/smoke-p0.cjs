@@ -118,10 +118,13 @@ function inGame(check) {
                 tap(c.confirmButton);
             }
             for(let j=0;j<10 && !stop();j++){
-                const served=h.day.served, order=h.day.active;
+                const served=h.day.served, order=h.day.active, cash=h.day.cash;
                 tick(.05);
                 if(h.day.served===served)continue;
                 if(!order || order.stage!=='sold')throw Error('无有效药单却已收款');
+                const popup=h.guests.find(g=>g.order===order)?.income;
+                if(!popup?.root.activeInHierarchy || popup.amount.string!=='+'+(h.day.cash-cash))
+                    throw Error('成交客人头顶的金额与实际入账不符 '+order.serial);
                 const pos=snapshot(), guest=pos.guests[order.serial];
                 const staff=h.day.staff===2?pos.helperPos:pos.keeper;
                 if(!guest || Math.hypot(guest[0]-.29,guest[1]-1.28)>.2 || Math.hypot(staff[0]-.57,staff[1]+1.14)>.2)
@@ -572,11 +575,16 @@ async function test(send, url, output) {
         for(const id of [1,1,2])click('Plus'+id);
         click('Buy');
         click('Back');
+        const early=h.day.front;
         tap(h.action.node.parent);
+        if(h.day.front!==early||h.day.arrived!==1||h.day.arrivalRemaining!==h.freshRules.guestInterval)
+            throw Error('开门后早客应保留原单，第二位使用后续间隔');
     });
     const next = await run((h, tap, tick, snapshot) => {
-        tick(10);
+        // 清晨只有一位早客，留出另两位进店和排队的时间再约回队首。
+        tick(2*h.freshRules.guestInterval+8);
         const before = snapshot();
+        if(before.arrived!==3||before.stages.some(stage=>stage!=='waiting'))throw Error('次日队伍未排齐');
         tap(h.action.node.parent);
         tick(2);
         if(!h.orderPanel.active || h.draft?.serial!==1)throw Error('次日未从队首接单');
@@ -587,7 +595,7 @@ async function test(send, url, output) {
         if(h.acceptButton.active||!h.deferButton.active||h.marketButton.active)throw Error('营业缺货显示异常');
         tap(h.deferButton);
         if(h.day.deferred.length!==1)throw Error('约回失败');
-        tick(10);
+        tick(h.day.arrivalRemaining+10);
         return snapshot();
     });
     console.log('次日约回一单', next.after);
@@ -664,9 +672,25 @@ async function test(send, url, output) {
     await shot('reserved');
     const third = await run((h,tap,tick,snapshot)=>{
         tap(h.marketPanel.getChildByName('Buy'));tap(h.marketPanel.getChildByName('Back'));
-        tap(h.action.node.parent);tick(5);
+        tap(h.action.node.parent);
+        const d=h.day,{firstGuestDelay,guestInterval}=h.freshRules;
+        if(d.arrived||d.arrivalRemaining!==firstGuestDelay)throw Error('预约首客应从开门开始等待');
+        tap(h.clockButton);tick(5);
+        if(d.arrived||d.arrivalRemaining!==firstGuestDelay)throw Error('暂停时进店倒计时仍在推进');
+        tap(h.clockButton);
+        while(d.arrivalRemaining>.050001){
+            const left=d.arrivalRemaining;
+            tick(.05);
+            if(d.arrived||d.arrivalRemaining>=left)throw Error('首客提前进店或等待时间未减少');
+        }
+        tick(.05);
+        if(d.arrived!==1||d.arrivalRemaining!==guestInterval)throw Error('预约首客到店后未开始后续间隔');
         if(!h.day.front.returning || h.day.front.recipe!==h.day.returns[0].recipe || h.day.missing(h.day.front).length)throw Error('回头客药单不一致');
-        tick(10);
+        if(guestInterval>.1){
+            tick(guestInterval-.1);
+            if(d.arrived!==1)throw Error('第二位客人提前进店');
+        }
+        tick(guestInterval+8);
         tap(h.clockButton); const now=h.time; tick(5);
         if(!h.paused || h.time !== now) throw Error('暂停未生效');
         tap(h.clockButton);
@@ -743,7 +767,7 @@ async function test(send, url, output) {
         catch(e){if(/execution context|context with specified id/i.test(e.message))return false;throw e;}
     });
     assert.equal(await run((h,tap,tick,snapshot,drive)=>{
-        tap(h.action.node.parent);tick(5);
+        tap(h.action.node.parent);tick(h.day.arrivalRemaining+5);
         const fee=h.day.front.fee;
         if(h.day.target!==3||h.journal.doneCount!==1)throw Error('刷新未重开或客数配置不生效');
         tap(h.action.node.parent);tap(h.acceptButton);

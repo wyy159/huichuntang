@@ -191,6 +191,9 @@ export class Props {
         this.hearth.setRotationFromEuler(0,-90*stove.r,0);
     }
 
+    // 复用汤碗的世界坐标，药炉挪位和转向后仍能点到碗。
+    get servingPosition(){return this.serving.worldPosition}
+
     onCounter(kind:Kind) {
         for(const id of ['pack','bowl','patch'] as const)this.counterItems[id].active=id===kind;
     }

@@ -1,7 +1,7 @@
 import {Color,KeyCode,Label,Node} from 'cc';
 import {Progress, Resume, SaveBook, SaveSlot} from './SaveBook';
 import {settings} from './Settings';
-import {herbs} from './Day';
+import {herbs,products} from './Day';
 
 const node=(p:Node,name:string)=>p.getChildByName(name)!;
 function text(p:Node,name:string,value:string,color?:string){
@@ -22,8 +22,11 @@ function summary(game:Resume){
 function detail(game:Resume){
     const d=game.day,stove=d.processing('stove');
     const profit=d.gross-d.wages-d.consumed.reduce((sum,n,i)=>sum+n*game.rules.herbs[herbs[i].name].cost,0);
-    const work=stove?'煎药还需 '+Math.ceil(stove.remaining)+' 秒':
-        d.closed?'今日利润 '+profit+' 文':d.phase==='morning'?'预约 '+d.returns.length+' 位':'在办 '+d.jobs.length+' 单';
+    const ready=d.jobs.filter(o=>products[o.kind].station==='stove'&&o.stage==='ready'&&!game.service.collected.includes(o.serial));
+    const line=ready.length?ready.map(o=>o.serial).join('、')+' 号待取':'';
+    const work=stove?[line,stove.serial+' 号煎药 '+Math.ceil(stove.remaining)+' 秒'].filter(Boolean).join('  '):
+        line?line:d.closed?'今日利润 '+profit+' 文':d.phase==='morning'?'预约 '+d.returns.length+' 位':
+        !d.jobs.length&&!d.front&&d.arrivalRemaining>0?'进店还需 '+Math.ceil(d.arrivalRemaining)+' 秒':'在办 '+d.jobs.length+' 单';
     return '已处理 '+d.resolved+'/'+d.target+' 位  ·  '+['独自经营','抓药伙计','熟练伙计'][d.staff]+'  ·  '+work;
 }
 const title=(id:number)=>id?'手动档'+('一二三'[id-1]):'自动档';

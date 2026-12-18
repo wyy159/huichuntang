@@ -92,6 +92,25 @@ def sequence(*events):
     return out
 
 
+def coins():
+    # Three coins strike in quick succession, with quieter, detuned rebounds.
+    rng = np.random.default_rng(728)
+
+    def strike(note, duration):
+        t = clock(duration)
+        phase = TAU * hz(note) * t
+        # A short impact and unevenly spaced modes give each rim a metallic ring.
+        impact = (.32*rng.normal(size=t.size) + .7*np.sin(.37*phase)) * np.exp(-245*t)
+        ring = sum(amp*np.sin(ratio*phase + rng.uniform(0, TAU))*np.exp(-decay*t/duration)
+                   for ratio, amp, decay in [(1, .79, 5), (1.012, .26, 6), (1.87, .44, 9),
+                                             (2.64, .35, 11), (3.83, .18, 14), (5.17, .1, 26)])
+        return edge(t, .00045, .022) * (impact + ring)
+
+    return sequence((0, .86*strike(86, .19)), (.032, .43*strike(85.3, .1)),
+                    (.089, .95*strike(90, .22)), (.128, .38*strike(89.5, .09)),
+                    (.19, strike(93, .38)), (.246, .31*strike(90.4, .16)))
+
+
 def fire():
     rng = np.random.default_rng(528)
     t = clock(.43)
@@ -122,7 +141,7 @@ def save(name, x, peak):
 if __name__ == '__main__':
     OUT.mkdir(parents=True, exist_ok=True)
     save('bgm', score(), .55)
-    save('cash', sequence((0,chime(1175,.21)),(.085,chime(1760,.32))), .51)
+    save('cash', coins(), .62)
     save('bell', sequence((0,chime(740,.73)),(.175,.55*chime(587,.74))), .42)
     save('ready', sequence((0,pluck(440,.34)),(.105,pluck(587,.36)),(.223,chime(880,.54))), .5)
     save('tap', pluck(660,.068)+.47*pluck(360,.068), .32)

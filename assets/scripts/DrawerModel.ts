@@ -1,11 +1,11 @@
-import { Node, Layers, Camera, Material, JsonAsset, resources, Texture2D, EffectAsset, instantiate } from 'cc';
+import { Node, Layers, Camera, Material, MeshRenderer, JsonAsset, resources, Texture2D, EffectAsset, instantiate } from 'cc';
 import { Shape } from './Props';
 import { herbs } from './Day';
-import {CabinetLayout, drawerCenter, drawerPitch, pileY, prescriptionScale, prescriptionY, pull} from './CabinetLayout';
+import {CabinetLayout, drawerCenter, drawerPiles, drawerPitch, openPitch, pileY, prescriptionScale, prescriptionY, pull, scoopBounds} from './CabinetLayout';
 
 type Batch = {positions:number[],indices:number[],uvs:number[]};
 type Mesh = (parent:Node,data:Batch | Shape['data'],name:string,material?:Material)=>Node;
-type Asset = { parts:Record<string,Batch[]>, paint:Material };
+type Asset = { parts:Record<string,Batch[]>, paint:Material, brass?:Material };
 export type CabinetArt = { cabinet:Asset, tray:Asset, herbs:Asset, desk:Asset };
 
 export function loadArt(effect:EffectAsset,ready:(art:CabinetArt)=>void,fail:(msg:string)=>void){
@@ -16,10 +16,15 @@ export function loadArt(effect:EffectAsset,ready:(art:CabinetArt)=>void,fail:(ms
             if(err)return fail(err.message);
             resources.load('hall/'+key+'-paint/texture',Texture2D,(err,texture)=>{
                 if(err)return fail(err.message);
-                const paint=new Material();
-                paint.initialize({effectAsset:effect});
-                paint.setProperty('mainTexture',texture);
-                art[key]={parts:file.json as Asset['parts'],paint};
+                const paint=(highlight=false)=>{
+                    const mat=new Material();
+                    mat.initialize({effectAsset:effect,defines:{HCT_BRASS_HINT:highlight}});
+                    mat.setProperty('mainTexture',texture);
+                    return mat;
+                };
+                // 三十个抽屉共用一套材质，拉开的屉身使用自己的贴图。
+                art[key]={parts:file.json as Asset['parts'],paint:paint(),
+                    brass:key==='cabinet'||key==='tray'?paint(true):undefined};
                 if(!--pending)ready(art);
             });
         });
@@ -31,6 +36,18 @@ function group(parent:Node,name:string) {
     n.layer=Layers.Enum.DEFAULT;
     parent.addChild(n);
     return n;
+}
+
+// 在挂入药材之前只记录屉面自身的网格，避免开屉提示改变药材的材质。
+function handleLight(face:Node,asset:Asset){
+    const renderers=face.children.map(n=>n.getComponent(MeshRenderer)!);
+    let lit=false;
+    return (needed:boolean)=>{
+        if(lit===needed)return;
+        lit=needed;
+        const paint=needed?asset.brass!:asset.paint;
+        for(const renderer of renderers)renderer.setSharedMaterial(paint,0);
+    };
 }
 
 // 两块木板共用图集和旧版网格。沿原稿中两块板之间的空隙分组，只做一次，
@@ -76,19 +93,6 @@ function boardShadow(x:number,y:number,w:number,h:number) {
 const pitch=drawerPitch*Math.PI/180;
 const smooth=(n:number)=>n*n*(3-2*n);
 const paperTilt=65;
-// 原点在 Blender 的落料位置。按俯视投影后的外廓置中，避免切片、叶、果实各自偏向一侧。
-function scoopBounds(parts:Batch[]){
-    const a=paperTilt*Math.PI/180, c=Math.cos(a), s=Math.sin(a);
-    let left=Infinity,right=-Infinity,bottom=Infinity,top=-Infinity;
-    for(const {positions:p} of parts){
-        for(let k=0;k<p.length;k+=3){
-            const x=p[k], y=p[k+1]*c-p[k+2]*s;
-            left=Math.min(left,x);right=Math.max(right,x);
-            bottom=Math.min(bottom,y);top=Math.max(top,y);
-        }
-    }
-    return {x:(left+right)/2,y:(bottom+top)/2,w:right-left,h:top-bottom};
-}
 
 // 同一个柔边阴影网格跟随每份药材，透明边缘透出纸纹。
 function contactShadow(){
@@ -113,7 +117,13 @@ const portions=[
 
 export class DrawerModel {
     private boxes:Node[]=[];
+    private readonly needed=herbs.map(()=>false);
+    private readonly faceLights:ReturnType<typeof handleLight>[]=[];
+    private readonly trayLight:ReturnType<typeof handleLight>;
     private piles:Node[][]=[];
+    private readonly pileLayouts:ReturnType<typeof drawerPiles>[]=[];
+    private readonly visibleCounts=herbs.map(()=>0);
+    private readonly trayShadows:Node[]=[];
     private contents:Node[]=[];
     private tray:Node;
     private camera:Camera;
@@ -148,20 +158,31 @@ export class DrawerModel {
         mesh(this.paperBoard,boardShadow(4,-12,324,86),'纸托投影',shade);
         // 共享一个高精度屉身，闭合状态使用各自的漆面。药材网格每味只创建一次。
         this.tray=mount(this.cabinet,art.tray,'架','开屉');
+        this.trayLight=handleLight(this.tray,art.tray);
         this.tray.active=false;
         const recess=new Shape();
         const shadow=mesh(root,contactShadow(),'药材投影',shade);
+        // 同一时间只拉开一个抽屉，所有药味共用这四片衬纸上的投影。
+        for(let j=0;j<4;j++){
+            const contact=instantiate(shadow);
+            contact.setParent(this.tray);
+            contact.setRotationFromEuler(-90,0,0);
+            this.trayShadows.push(contact);
+        }
         herbs.forEach(({name,slot},i)=>{
             const {x,y}=drawerCenter(slot);
             recess.box(x,y,-2,117,85,1,0x321610);
             const face=mount(frame,art.cabinet,String(slot),name);
             face.setPosition(x,y,0);
             this.boxes.push(face);
+            this.faceLights.push(handleLight(face,art.cabinet));
             const container=group(this.tray,name);
             this.contents.push(container);
             container.active=false;
             const unit=mount(container,art.herbs,String(i),'份');
-            const bounds=scoopBounds(art.herbs.parts[String(i)]);
+            const parts=art.herbs.parts[String(i)];
+            const bounds=scoopBounds(parts,paperTilt);
+            this.pileLayouts.push(drawerPiles(parts));
             this.paperPiles.push([0,1,2,3].map(j=>{
                 const pivot=group(this.wrapping,name+'·纸上');
                 pivot.active=false;
@@ -178,7 +199,7 @@ export class DrawerModel {
             this.piles.push([0,1,2,3].map(j=>{
                 const n=j===0?unit:instantiate(unit);
                 if(j)container.addChild(n);
-                n.setPosition(j%2?23:-23,17+j%2,j<2?-42:-79);
+                n.active=false;
                 return n;
             }));
         });
@@ -195,8 +216,28 @@ export class DrawerModel {
         // 只收窄托盘，药材、份数和退药热区仍按同一套未缩放的坐标摆放。
         this.paperBoard.setScale(column/650,paperHeight/173,1);
     }
-    fill(i:number,amount:number){
-        this.piles[i].forEach((n,j)=>n.active=j<amount);
+    private placeContents(i:number){
+        const layout=this.pileLayouts[i][this.visibleCounts[i]];
+        this.piles[i].forEach((n,j)=>{
+            const shadow=this.trayShadows[j];
+            shadow.active=n.active=j<layout.length;
+            if(!n.active)return;
+            const {x,y,z,scale,shadowX,shadowZ,rx,rz}=layout[j];
+            n.setScale(scale,scale,scale);
+            n.setPosition(x,y,z);
+            shadow.setScale(rx,rz,1);
+            shadow.setPosition(shadowX,15.6,shadowZ);
+        });
+    }
+    fill(i:number,amount:number,needed:boolean){
+        const count=Math.max(0,Math.min(amount,this.piles[i].length));
+        if(this.visibleCounts[i]!==count){
+            this.visibleCounts[i]=count;
+            if(i===this.current)this.placeContents(i);
+        }
+        this.needed[i]=needed;
+        this.faceLights[i](needed);
+        if(i===this.current)this.trayLight(needed);
     }
     paper(i:number,slot:Node|undefined,count:number){
         const layout=portions[Math.min(count,portions.length)-1];
@@ -216,14 +257,17 @@ export class DrawerModel {
             if(this.current>=0){
                 this.boxes[this.current].active=true;
                 this.contents[this.current].active=false;
+                names[this.current].node.setScale(1,1,1);
             }
             this.current=opened;
+            if(opened>=0)this.placeContents(opened);
+            this.trayLight(opened>=0&&this.needed[opened]);
             this.progress=0;
         }
         this.tray.active=opened>=0;
         this.progress=Math.min(1,this.progress+dt*6);
         const t=smooth(this.progress);
-        const angle=drawerPitch+28*t,theta=angle*Math.PI/180;
+        const angle=drawerPitch+(openPitch-drawerPitch)*t,theta=angle*Math.PI/180;
         // 纸签中心相对屉面原点高 14、向外 8.5，拉出时随倾角一起投影。
         const labelY=14*Math.cos(theta)-8.5*Math.sin(theta)-pull*t;
         this.boxes.forEach((box,i)=>{
@@ -232,6 +276,7 @@ export class DrawerModel {
             names[i].node.active=opened<0 || herbs[i].slot!==herbs[opened].slot+6;
             names[i].node.setPosition(x,dy+(i===opened?labelY:12),0);
             if(i!==opened)return;
+            names[i].node.setScale(1,Math.cos(theta)/Math.cos(pitch),1);
             box.active=false;
             this.contents[i].active=true;
             this.tray.setPosition(x,dy-pull*t,150+90*t);

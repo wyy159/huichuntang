@@ -19,8 +19,17 @@ CCProgram courtyard-vs %{
   in vec2 a_texCoord;
   out vec2 v_uv;
   out vec2 v_court;
+  #if HCT_BRASS_HINT
+    out float v_brass;
+  #endif
   vec4 vert () {
     v_uv = a_texCoord;
+    #if HCT_BRASS_HINT
+      // build.py 的闭屉和开屉共用局部坐标。木面最高 z=4.2，签框下沿 y=-4。
+      // 只提亮中央突出的铜扣和拉环，靠近木面的底座保留暗部。
+      v_brass = step(abs(a_position.x), 12.5) * step(a_position.y, -4.1)
+              * smoothstep(4.3, 10.5, a_position.z);
+    #endif
     vec4 pos = cc_matWorld * vec4(a_position, 1.0);
     // Furniture has its own UV atlas. Keep the colour grade anchored to the room.
     vec3 rightAxis = normalize(vec3(22.0, 0.0, -10.0));
@@ -36,9 +45,16 @@ CCProgram courtyard-fs %{
   uniform Atmosphere { vec4 daylight; };
   in vec2 v_uv;
   in vec2 v_court;
+  #if HCT_BRASS_HINT
+    in float v_brass;
+  #endif
   vec4 frag () {
     vec4 src = texture(mainTexture, v_uv);
     vec3 color = src.rgb;
+    #if HCT_BRASS_HINT
+      // 暖金反光随原贴图明暗变化，保留铜环上的高光和内缘阴影。
+      color += vec3(.20, .235, .19) * v_brass * (.38 + .62 * color.r);
+    #endif
     // Only the courtyard material receives this grade. Keep cabinet papers neutral.
     float glow = smoothstep(0.55, 1.0, color.r) * smoothstep(0.26, 0.72, color.g);
     float sun = clamp(1.3 - v_court.x - 0.52*v_court.y,0.0,1.0);
