@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+
+  <title>Cocos Creator | HuiChunTang3D</title>
+
+  <!--http://www.html5rocks.com/en/mobile/mobifying/-->
+  <meta name="viewport"
+        content="width=device-width,user-scalable=no,initial-scale=1,minimum-scale=1,maximum-scale=1,minimal-ui=true"/>
+
+  <!--https://developer.apple.com/library/safari/documentation/AppleApplications/Reference/SafariHTMLRef/Articles/MetaTags.html-->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="format-detection" content="telephone=no">
+
+  <!-- force webkit on 360 -->
+  <meta name="renderer" content="webkit"/>
+  <meta name="force-rendering" content="webkit"/>
+  <!-- force edge on IE -->
+  <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1"/>
+  <meta name="msapplication-tap-highlight" content="no">
+
+  <!-- force full screen on some browser -->
+  <meta name="full-screen" content="yes"/>
+  <meta name="x5-fullscreen" content="true"/>
+  <meta name="360-fullscreen" content="true"/>
+
+  <!--fix fireball/issues/3568 -->
+  <!--<meta name="browsermode" content="application">-->
+  <meta name="x5-page-mode" content="app">
+
+  <!--<link rel="apple-touch-icon" href=".png" />-->
+  <!--<link rel="apple-touch-icon-precomposed" href=".png" />-->
+
+  <link rel="stylesheet" type="text/css" href="style.css"/>
+  <link rel="manifest" href="manifest.json"/>
+  <meta name="theme-color" content="#a73921"/>
+
+  <style>
+    /* ── 竖屏提示：手机竖着拿时盖在最上层，横过来自动消失 ── */
+    #hc-rotate{display:none;position:fixed;inset:0;z-index:10000;align-items:center;justify-content:center;
+      flex-direction:column;gap:18px;background:radial-gradient(circle at 50% 38%,#fbf3df 0%,#f1e3c6 56%,#e2cfaa 100%);
+      color:#3f2d20;font-family:"Songti SC","STSong","SimSun","Noto Serif CJK SC",Georgia,serif;text-align:center;
+      -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+    #hc-rotate .hc-phone{width:44px;height:74px;border:3px solid #3f2d20;border-radius:10px;position:relative;
+      animation:hc-turn 2.4s ease-in-out infinite;box-shadow:inset 0 0 0 2px rgba(255,242,206,.6)}
+    #hc-rotate .hc-phone:before{content:"";position:absolute;left:50%;bottom:5px;width:14px;height:3px;margin-left:-7px;
+      border-radius:2px;background:#3f2d20}
+    #hc-rotate .hc-phone:after{content:"";position:absolute;left:50%;top:6px;width:10px;height:2px;margin-left:-5px;
+      border-radius:2px;background:rgba(63,45,32,.4)}
+    #hc-rotate p{margin:0;font-size:20px;font-weight:600;letter-spacing:5px;text-indent:5px}
+    #hc-rotate small{font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+      font-size:12px;letter-spacing:2px;color:#7a6248}
+    @keyframes hc-turn{0%,18%{transform:rotate(0)}45%,78%{transform:rotate(-90deg)}100%{transform:rotate(-90deg)}}
+    /* 只在触屏且竖屏的窄屏出现（桌面窄窗口、平板横屏不受影响） */
+    @media (orientation:portrait) and (max-width:900px) and (pointer:coarse){
+      #hc-rotate{display:flex}
+    }
+    /* ── 启动加载界面（HTML/CSS，引擎启动前即可显示） ── */
+    #hc-loading{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;
+      background:radial-gradient(circle at 50% 36%,#fbf3df 0%,#f1e3c6 56%,#e2cfaa 100%);
+      color:#3f2d20;font-family:"Songti SC","STSong","SimSun","Noto Serif CJK SC",Georgia,serif;
+      -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;
+      opacity:1;visibility:visible;transition:opacity .45s ease,visibility .45s ease}
+    #hc-loading.hc-hide{opacity:0;visibility:hidden;pointer-events:none}
+    #hc-loading .hc-card{display:flex;flex-direction:column;align-items:center;gap:14px;padding:0 20px;transform:translateY(-3vh)}
+    #hc-loading .hc-seal{display:flex;align-items:center;justify-content:center;width:88px;height:88px;border-radius:16px;
+      background:linear-gradient(160deg,#b23f25,#8f2f1b);color:#fff2ce;font-size:29px;letter-spacing:3px;
+      writing-mode:vertical-rl;box-shadow:0 10px 24px rgba(90,40,15,.28),inset 0 0 0 2px rgba(255,238,200,.35);
+      animation:hc-breathe 2.6s ease-in-out infinite}
+    #hc-loading .hc-title{margin:4px 0 0;font-size:22px;font-weight:600;letter-spacing:10px;text-indent:10px;color:#3f2d20}
+    #hc-loading .hc-sub{margin:0;font-size:12px;letter-spacing:4px;text-indent:4px;color:#7a6248}
+    #hc-loading .hc-bar{position:relative;width:min(58vw,300px);height:8px;margin-top:12px;border-radius:99px;
+      background:rgba(63,45,32,.14);overflow:hidden;box-shadow:inset 0 1px 2px rgba(63,45,32,.12)}
+    #hc-loading .hc-fill{display:block;height:100%;width:0;border-radius:99px;
+      background:linear-gradient(90deg,#a73921,#d9a441);transition:width .35s ease}
+    #hc-loading .hc-row{display:flex;justify-content:space-between;align-items:center;width:min(58vw,300px);
+      font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;font-size:12px;
+      color:#6d5843;letter-spacing:.5px;gap:12px}
+    #hc-loading .hc-row span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    #hc-loading .hc-row span:last-child{flex:none;font-variant-numeric:tabular-nums}
+    #hc-loading .hc-retry{display:none;margin-top:4px;padding:8px 24px;border:1px solid #a73921;border-radius:99px;
+      background:transparent;color:#a73921;font-family:inherit;font-size:14px;letter-spacing:3px;cursor:pointer}
+    #hc-loading .hc-retry:hover{background:#a73921;color:#fff2ce}
+    #hc-loading.hc-failed .hc-bar{display:none}
+    #hc-loading.hc-failed .hc-row{justify-content:center;color:#a73921;font-size:13px}
+    #hc-loading.hc-failed .hc-row span:last-child{display:none}
+    @keyframes hc-breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.045)}}
+    @media (max-height:430px){
+      #hc-loading .hc-card{gap:10px;transform:none}
+      #hc-loading .hc-seal{width:64px;height:64px;font-size:21px;letter-spacing:2px}
+      #hc-loading .hc-title{font-size:18px;letter-spacing:8px}
+    }
+  </style>
+</head>
+<body>
+  <!-- 竖屏提示：手机竖持时提示旋转；横屏后自动隐藏 -->
+  <div id="hc-rotate" role="status" aria-live="polite">
+    <div class="hc-phone"></div>
+    <p>请将手机横屏游玩</p>
+    <small>横过来即可进入回春堂</small>
+  </div>
+
+  <!-- 启动加载界面：覆盖在游戏画面前，游戏就绪后由 __hcLoading.done() 淡出 -->
+  <div id="hc-loading" role="status" aria-live="polite">
+    <div class="hc-card">
+      <div class="hc-seal">回春堂</div>
+      <p class="hc-title">回春堂</p>
+      <p class="hc-sub">中药铺 · 一日经营</p>
+      <div class="hc-bar"><i id="hc-loading-fill" class="hc-fill"></i></div>
+      <div class="hc-row">
+        <span id="hc-loading-stage">正在打开药铺大门…</span>
+        <span id="hc-loading-pct">0%</span>
+      </div>
+      <button id="hc-loading-retry" class="hc-retry" type="button">刷新重试</button>
+    </div>
+  </div>
+
+  <div id="GameDiv" cc_exact_fit_screen="true">
+      <div id="Cocos3dGameContainer">
+        <canvas id="GameCanvas" oncontextmenu="event.preventDefault()" tabindex="99"></canvas>
+      </div>
+    </div>
+
+
+<!-- Polyfills bundle. -->
+
+<script src="src/polyfills.bundle.js" charset="utf-8"> </script>
+
+
+<!-- SystemJS support. -->
+<script src="src/system.bundle.js" charset="utf-8"> </script>
+
+<!-- Import map -->
+<script src="src/import-map.json" type="systemjs-importmap" charset="utf-8"> </script>
+
+<!-- 加载界面进度控制 -->
+<script>
+(function () {
+  var root = document.getElementById('hc-loading');
+  if (!root) return;
+  var fill = document.getElementById('hc-loading-fill');
+  var pct = document.getElementById('hc-loading-pct');
+  var stageEl = document.getElementById('hc-loading-stage');
+  var retry = document.getElementById('hc-loading-retry');
+
+  var started = Date.now();
+  var progress = 0, floor = 0, ceiling = 90;
+  var finished = false, customStage = false;
+  var stages = [
+    [0, '正在打开药铺大门…'],
+    [16, '正在搬运药材与陈设…'],
+    [42, '正在生起药炉炭火…'],
+    [68, '正在布置前厅与柜台…']
+  ];
+
+  function setStage(text) {
+    if (stageEl.textContent !== text) stageEl.textContent = text;
+  }
+  function render() {
+    if (progress < floor) progress = floor;
+    var p = Math.min(100, Math.max(0, Math.round(progress)));
+    fill.style.width = p + '%';
+    pct.textContent = p + '%';
+  }
+  function tick() {
+    if (finished) return;
+    var t = (Date.now() - started) / 1000;
+    var target = ceiling - (ceiling - 8) * Math.exp(-t / 4.5);
+    if (target > progress) progress = target;
+    render();
+    if (!customStage) {
+      var auto = stages[0][1];
+      for (var i = 0; i < stages.length; i++) {
+        if (Math.max(progress, floor) >= stages[i][0]) auto = stages[i][1];
+      }
+      setStage(auto);
+    }
+  }
+  var timer = setInterval(tick, 80);
+  tick();
+
+  function finish() {
+    if (finished) return;
+    finished = true;
+    clearInterval(timer);
+    progress = 100;
+    ceiling = 100;
+    render();
+    customStage = true;
+    setStage('开张啦，欢迎光临');
+    setTimeout(function () {
+      root.classList.add('hc-hide');
+      setTimeout(function () {
+        if (root.parentNode) root.parentNode.removeChild(root);
+      }, 520);
+    }, 260);
+  }
+  function fail(msg) {
+    if (finished) return;
+    finished = true;
+    clearInterval(timer);
+    root.classList.add('hc-failed');
+    setStage('加载失败：' + (msg || '未知错误'));
+    retry.style.display = 'inline-block';
+  }
+  retry.addEventListener('click', function () { location.reload(); });
+
+  // 供游戏脚本调用：window.__hcLoading.done() / .stage(text) / .fail(text)
+  window.__hcLoading = {
+    stage: function (text) { customStage = true; setStage(text); },
+    done: finish,
+    fail: fail
+  };
+
+  // 长时间无响应时给出刷新入口
+  setTimeout(function () {
+    if (!finished) retry.style.display = 'inline-block';
+  }, 20000);
+
+  // 跟随引擎事件推进进度；旧构建没有调用 __hcLoading.done() 时靠场景启动后的兜底定时器收尾
+  try {
+    if (window.System && System.import) {
+      System.import('cc').then(function (cc) {
+        try {
+          if (cc.game && cc.Game && cc.Game.EVENT_GAME_INITED) {
+            cc.game.once(cc.Game.EVENT_GAME_INITED, function () {
+              floor = Math.max(floor, 55);
+              ceiling = Math.max(ceiling, 82);
+            });
+          }
+          if (cc.director && cc.Director && cc.Director.EVENT_AFTER_SCENE_LAUNCH) {
+            cc.director.once(cc.Director.EVENT_AFTER_SCENE_LAUNCH, function () {
+              floor = Math.max(floor, 92);
+              ceiling = Math.max(ceiling, 97);
+              customStage = true;
+              setStage('正在摆放药材与伙计…');
+              setTimeout(finish, 4000);
+            });
+          }
+        } catch (e) { /* ignore */ }
+      })['catch'](function () { /* 引擎加载失败由下方超时提示兜底 */ });
+    }
+  } catch (e) { /* ignore */ }
+})();
+</script>
+
+<script>
+/* 手机端自动横屏：首次触屏时尝试进入全屏并锁定横屏（Android Chrome 等有效；
+   iOS Safari 不支持方向锁定，由 #hc-rotate 竖屏提示兜底） */
+(function () {
+  var touch = ('ontouchstart' in window) || (navigator.maxTouchPoints || 0) > 0;
+  var coarse = window.matchMedia ? window.matchMedia('(pointer: coarse)').matches : touch;
+  var mobile = coarse || /Android|iPhone|iPad|iPod|Mobile|HarmonyOS|OpenHarmony/i.test(navigator.userAgent || '');
+  if (!mobile) return;
+  var tried = false;
+
+  function lock() {
+    try {
+      if (screen.orientation && screen.orientation.lock) {
+        var p = screen.orientation.lock('landscape');
+        if (p && p['catch']) p['catch'](function () {});
+      }
+    } catch (e) { /* ignore */ }
+  }
+  function enter() {
+    if (tried) return;
+    tried = true;
+    try {
+      var el = document.documentElement;
+      var fs = el.requestFullscreen || el.webkitRequestFullscreen || el.webkitRequestFullScreen || el.msRequestFullscreen;
+      if (fs) {
+        var r = fs.call(el);
+        if (r && r.then) r.then(lock, lock);
+        else setTimeout(lock, 300);
+      } else {
+        lock();
+      }
+    } catch (e) { lock(); }
+  }
+  var events = ['touchend', 'pointerup', 'click'];
+  for (var i = 0; i < events.length; i++) {
+    window.addEventListener(events[i], enter, { once: true, passive: true, capture: true });
+  }
+})();
+</script>
+
+<script>
+    System.import('./index.js').catch(function(err) { console.error(err); })
+</script>
+
+</body>
+</html>
