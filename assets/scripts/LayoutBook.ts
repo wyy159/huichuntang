@@ -2,7 +2,7 @@ import {sys} from 'cc';
 import {Layout, Piece, originalLayout, validateLayout} from './Routes';
 
 const storageKey='hct-floorplans-v1';
-type Plans={active:number,slots:Layout[]};
+export type Plans={active:number,slots:Layout[]};
 const copy=(layout:Layout)=>layout.map(p=>({...p}));
 export const samePlacement=(a:Piece,b:Piece)=>a.x===b.x&&a.z===b.z&&a.r===b.r;
 export function changed(a:Layout,b:Layout){
@@ -87,6 +87,22 @@ export class LayoutBook {
     }
     get active(){return this.saved.active}
     get layout(){return this.saved.slots[this.active]}
+    // 经营档只引用已确认的两张图，编辑中的预览和撤销栈不进入档案。
+    snapshot():Plans{return {active:this.active,slots:this.saved.slots.map(copy)}}
+    static decode(raw:unknown):Plans{
+        const plans=raw as Plans;
+        if(!plans||![0,1].includes(plans.active)||!Array.isArray(plans.slots)||plans.slots.length!==2)
+            throw Error('布置记录不完整');
+        const a=decode(plans.slots[0]),b=decode(plans.slots[1]);
+        if(!a||!b||validateLayout(plans.active?b:a))throw Error('存档内的铺面不可营业');
+        return {active:plans.active,slots:[a,b]};
+    }
+    restore(plans:Plans){
+        this.saved={active:plans.active,slots:plans.slots.map(copy)};
+        this.index=plans.active;
+        this.drafts=[];
+        this.warning='';
+    }
     get draft(){return this.drafts[this.index]}
     get other(){return this.drafts[1-this.index].value}
     get dirty(){return this.drafts.some((d,i)=>changed(d.value,this.saved.slots[i]))}

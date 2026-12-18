@@ -85,6 +85,66 @@ export interface Order {
 
 export const dailyLimit = (day: number) => day === 1 ? settings.firstGuests : settings.guests;
 
+// 方笺与药材数量由目录决定。只保存方名和变化的部分，读档后仍使用同一个 Recipe 实例。
+type OrderSnapshot = Pick<Order,'serial'|'returning'|'portrait'|'seat'|'remaining'|'stage'> & {recipe:string};
+export interface DaySnapshot {
+    number:number;
+    target:number;
+    phase:Day['phase'];
+    arrivalRemaining:number;
+    openingCash:number;
+    cash:number;
+    staff:number;
+    wages:number;
+    bought:number;
+    morningSpent:number;
+    stock:number[];
+    shortages:number[];
+    rumor:{line:string,herb:number,changed:number,orders:string[]};
+    returns:OrderSnapshot[];
+    carry:OrderSnapshot[];
+    orders:OrderSnapshot[];
+    active:number|null;
+}
+
+const recipeIndex=new Map<string,Recipe>();
+for(const group of recipes)for(const recipe of group)recipeIndex.set(recipe.name,recipe);
+
+function createOrder(recipe:Recipe,serial:number,returning:boolean,portrait:number):Order {
+    const {kind,items,quantities,fee}=recipe;
+    const need=herbs.map(()=>0);
+    items.forEach((id,i)=>need[id]=quantities[i]);
+    return {kind,items,need,fee,serial,stage:'enter',seat:-1,remaining:0,recipe,returning,portrait};
+}
+function snapshotOrder(o:Order):OrderSnapshot {
+    return {serial:o.serial,recipe:o.recipe.name,returning:o.returning,portrait:o.portrait,
+        seat:o.seat,stage:o.stage,remaining:o.remaining};
+}
+
+function check(ok:unknown,field:string):asserts ok {
+    if(!ok)throw Error('经营存档异常 · '+field);
+}
+const integer=(v:number,min=0,max=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
+function readRecipe(name:string) {
+    const recipe=recipeIndex.get(name);
+    check(recipe,'方笺');
+    return recipe;
+}
+const stages:Stage[]=['deferred','enter','waiting','accepted','picked','processing','ready','sold','declined'];
+function readOrder(s:OrderSnapshot):Order {
+    check(s&&integer(s.serial,1,Math.max(settings.firstGuests,settings.guests))&&
+        typeof s.returning==='boolean'&&integer(s.portrait,-1,4)&&stages.indexOf(s.stage)>=0,'药单');
+    const o=createOrder(readRecipe(s.recipe),s.serial,s.returning,s.portrait);
+    const working=s.stage==='accepted'||s.stage==='picked'||s.stage==='processing'||s.stage==='ready';
+    check(working?integer(s.seat,0,capacity-1):s.seat===-1,'候药座位');
+    check(s.stage==='processing'?
+        Number.isFinite(s.remaining)&&s.remaining>0&&s.remaining<=products[o.kind].duration:s.remaining===0,'制作计时');
+    o.stage=s.stage;
+    o.seat=s.seat;
+    o.remaining=s.remaining;
+    return o;
+}
+
 export class Day {
     readonly number: number;
     readonly target: number;
@@ -99,6 +159,7 @@ export class Day {
     readonly deferred:Order[]=[];
     readonly carry:Order[];
     phase:'morning'|'business'|'evening'='morning';
+    arrivalRemaining=0;
     readonly rumor:Rumor;
     readonly reserved=herbs.map(()=>0);
     bought=0;
@@ -110,23 +171,139 @@ export class Day {
     wages = 0;
     declined = 0;
     active: Order | null = null;
+    // 场景在帧末合并同帧的存档请求。倒计时由定时存档捕获，归零时再递增。
+    revision = 0;
 
-    constructor(number = 1, previous?: Day, random:()=>number=Math.random) {
+    constructor(number = 1, previous?: Day, random:()=>number=Math.random,
+                saved?:Pick<Day,'openingCash'|'stock'|'returns'|'carry'|'rumor'>) {
         this.number = number;
         this.target = dailyLimit(number);
+        this.featured=number===1?0:1+(number-2)%4;
+        if(saved){
+            // 不经过新日抽单或跨日递延；上次确认的采购已反映在库存里。
+            this.openingCash=this.cash=saved.openingCash;
+            this.stock=saved.stock.slice();
+            this.returns=saved.returns;
+            this.carry=saved.carry;
+            this.rumor=saved.rumor;
+            return;
+        }
         this.cash=this.openingCash=previous?.cash??settings.cash;
         this.stock=previous?previous.stock.slice():herbs.map(h=>h.initial);
         this.staff=previous?.staff??0;
-        this.featured=number===1?0:1+(number-2)%4;
         // 只带上次约回的单子，回访时重新分配当日客号。
         const booked=previous?[...previous.carry,...previous.deferred]:[];
         this.returns=booked.slice(0,this.target);
         this.carry=booked.slice(this.target);
         this.rumor=makeRumor(number,this.featured,this.target,this.returns,recipes,herbs,settings.rumorBoost,random);
     }
+    hasRecipe(name:string){return recipeIndex.has(name)}
+
+    snapshot():DaySnapshot {
+        const {number,target,phase,openingCash,cash,staff,wages,bought,morningSpent,rumor}=this;
+        return {number,target,phase,openingCash,cash,staff,wages,bought,morningSpent,
+            arrivalRemaining:this.arrivalRemaining,
+            stock:this.stock.slice(),shortages:this.shortages.slice(),
+            rumor:{line:rumor.line,herb:rumor.herb,changed:rumor.changed,orders:rumor.orders.map(r=>r.name)},
+            returns:this.returns.map(snapshotOrder),carry:this.carry.map(snapshotOrder),
+            orders:this.orders.map(snapshotOrder),active:this.active?.serial??null};
+    }
+
+    /** 由外层先还原本局经营参数。整份检查完毕才返回新对象，不修改现有营业日。 */
+    static restore(raw:unknown):Day {
+        const s=raw as DaySnapshot;
+        check(s&&integer(s.number,1,Number.MAX_SAFE_INTEGER-1)&&s.target===dailyLimit(s.number),'营业日');
+        check(s.phase==='morning'||s.phase==='business'||s.phase==='evening','营业阶段');
+        check(integer(s.openingCash)&&integer(s.cash)&&integer(s.bought)&&Number.isSafeInteger(s.morningSpent),'收支');
+        check(integer(s.staff,0,2)&&(!s.staff||s.number>=settings.hireDay)&&
+            settings.hireFees.slice(0,s.staff+1).some(cost=>settings.hireFees[s.staff]-cost===s.wages),'雇工');
+        for(const row of [s.stock,s.shortages]){
+            check(Array.isArray(row)&&row.length===herbs.length,'药材数量');
+            for(const n of row)check(integer(n),'药材份数');
+        }
+        check(Array.isArray(s.orders)&&s.orders.length<=s.target&&Array.isArray(s.returns)&&
+            Array.isArray(s.carry)&&s.returns.length<=s.target&&(!s.carry.length||s.returns.length===s.target)&&
+            s.returns.length+s.carry.length<=Math.max(settings.firstGuests,settings.guests)&&
+            (s.number>1||!s.returns.length),'客人名册');
+        const returns=Array.from(s.returns,readOrder),carry=Array.from(s.carry,readOrder);
+        check([...returns,...carry].every(o=>o.stage==='deferred'),'预约');
+        const r=s.rumor;
+        check(r&&typeof r.line==='string'&&r.line.length>0&&r.line.length<=128&&
+            integer(r.herb,-1,herbs.length-1)&&integer(r.changed,0,settings.rumorBoost)&&
+            Array.isArray(r.orders)&&r.orders.length===s.target,'小道消息');
+        const rumor={line:r.line,herb:r.herb,changed:r.changed,orders:Array.from(r.orders,readRecipe)};
+        check(returns.every((o,i)=>o.recipe===rumor.orders[i]),'预约方笺');
+        const d=new Day(s.number,undefined,undefined,{openingCash:s.openingCash,stock:s.stock,returns,carry,rumor});
+        d.phase=s.phase;
+        d.cash=s.cash;d.staff=s.staff;d.wages=s.wages;
+        d.bought=s.bought;d.morningSpent=s.morningSpent;
+        d.shortages.splice(0,d.shortages.length,...s.shortages);
+        d.orders.push(...Array.from(s.orders,readOrder));
+        d.rebuildTotals(s.active);
+        // 旧档没有进店计时，沿用原先的进店资格，不重新等待一次。
+        const wait=s.arrivalRemaining===undefined?0:s.arrivalRemaining;
+        check(Number.isFinite(wait)&&wait>=0&&wait<=d.arrivalDelay,'进店计时');
+        d.arrivalRemaining=wait;
+        return d;
+    }
+
+    // 从到店记录一次重建预留、耗用、已售和递延。不可调用 accept / pick / deliver 重扣药或重复入账。
+    private rebuildTotals(active:number|null){
+        const seats=new Set<number>(),portraits=new Set<number>(),busy=new Set<string>();
+        const unfilled=herbs.map(()=>0);
+        let queued=false;
+        for(const [i,o] of this.orders.entries()){
+            const booking=this.returns[i];
+            check(o.serial===i+1&&o.recipe===this.rumor.orders[i]&&o.returning===!!booking&&
+                (!booking||booking.portrait<0||o.portrait===booking.portrait),'到店顺序');
+            if(o.stage==='waiting'||o.stage==='enter')queued=true;
+            else check(!queued,'排队顺序');
+            if(o.seat>=0){
+                check(!seats.has(o.seat),'重复占座');
+                seats.add(o.seat);
+            }
+            if(o.portrait>=0&&(o.seat>=0||queued)){
+                check(!portraits.has(o.portrait),'客人重复');
+                portraits.add(o.portrait);
+            }
+            if(o.stage==='processing'){
+                const station=products[o.kind].station;
+                check(!busy.has(station),'工作站占用');
+                busy.add(station);
+            }
+            if(o.stage==='deferred')this.deferred.push(o);
+            if(o.stage==='declined')this.declined++;
+            if(o.stage==='sold'){
+                this.counts[o.kind]++;
+                this.gross+=o.fee;
+            }
+            for(const id of o.items){
+                if(o.stage==='accepted')this.reserved[id]+=o.need[id];
+                else if(o.stage==='declined'||o.stage==='deferred')unfilled[id]+=o.need[id];
+                else if(o.seat>=0||o.stage==='sold')this.consumed[id]+=o.need[id];
+            }
+        }
+        check(this.stock.every((n,i)=>this.reserved[i]<=n&&n+this.consumed[i]<=settings.stockLimit&&
+            this.shortages[i]<=unfilled[i]),'库存或缺货记录');
+        check(this.cash===this.openingCash+this.net,'账本余额');
+        check(this.arrived-this.resolved<=capacity&&this.closed===(this.resolved===this.target),'结账进度');
+        if(this.phase==='morning'&&this.arrived){
+            check(this.number%2===0&&this.target>1&&!this.returns.length&&this.arrived===1&&
+                !this.jobs.length&&!this.served,'早客');
+        }
+        if(active!==null){
+            check(integer(active,1,this.arrived),'当前客号');
+            this.active=this.orders[active-1];
+            check(this.active.seat>=0&&this.active!==this.processing('stove'),'当前药单');
+        }else check(!this.nextJob(),'未选药单');
+        const table=this.processing('desk');
+        check(!table||this.active===table,'配药台操作');
+    }
     open(){
         if(this.phase!=='morning')return false;
         this.phase='business';
+        this.arrivalRemaining=this.arrivalDelay;
+        this.revision++;
         return true;
     }
     // 进退货整篮结算。按原进价回收存药，误购仍能在下个清晨换货。
@@ -143,6 +320,7 @@ export class Day {
         this.cash-=cost;
         this.morningSpent+=cost;
         this.bought+=delta.reduce((sum,n)=>sum+Math.max(0,n),0);
+        this.revision++;
         return true;
     }
     get purchases(){return this.morningSpent;}
@@ -159,6 +337,21 @@ export class Day {
     get queue() { return this.orders.filter(o => o.stage === 'enter' || o.stage === 'waiting'); }
     get front() { return this.orders.find(o => o.stage === 'enter' || o.stage === 'waiting'); }
 
+    private get arrivalDelay(){
+        if(this.phase!=='business'||this.arrived>=this.target)return 0;
+        // 已约回或婉拒的早客仍占首位名额。后续间隔从正式开门时起算。
+        return this.arrived===0?settings.firstGuestDelay:settings.guestInterval;
+    }
+    // 店满时只等到零，不积攒进店名额。场景还要等门口让开再放行。
+    elapseArrival(seconds:number){
+        if(this.phase!=='business'||this.arrivalRemaining<=0||!Number.isFinite(seconds)||seconds<=0)return;
+        this.arrivalRemaining-=seconds;
+        if(this.arrivalRemaining<1e-6){
+            this.arrivalRemaining=0;
+            this.revision++;
+        }
+    }
+
     // 隔日有一位早客，已有预约时专心备货。开门后沿用同一队列和当日名额。
     get canAdmit(){
         const early=this.phase==='morning' && this.target>1 && this.number%2===0 && !this.returns.length && !this.arrived;
@@ -168,12 +361,10 @@ export class Day {
         if (!this.canAdmit) return null;
         const returning=this.returns[this.arrived];
         const recipe=returning?.recipe??this.rumor.orders[this.arrived];
-        const {kind,items,quantities,fee}=recipe;
-        const need = herbs.map(() => 0);
-        items.forEach((id,i)=>need[id]=quantities[i]);
-        const order:Order={kind,items,need,fee,serial:this.arrived+1,stage:'enter',seat:-1,remaining:0,
-            recipe,returning:!!returning,portrait:returning?.portrait??-1};
+        const order=createOrder(recipe,this.arrived+1,!!returning,returning?.portrait??-1);
         this.orders.push(order);
+        this.arrivalRemaining=this.arrivalDelay;
+        this.revision++;
         return order;
     }
 
@@ -182,7 +373,10 @@ export class Day {
     }
 
     joinLine(order: Order) {
-        if (this.owns(order) && order.stage === 'enter') order.stage = 'waiting';
+        if (this.owns(order) && order.stage === 'enter') {
+            order.stage = 'waiting';
+            this.revision++;
+        }
     }
 
     available(id:number,own?:Order){
@@ -203,6 +397,7 @@ export class Day {
     }
     select(o:Order){
         if(!this.owns(o)||o.seat<0||o.stage==='processing'||this.processing('desk'))return false;
+        if(this.active!==o)this.revision++;
         this.active=o;
         return true;
     }
@@ -235,6 +430,7 @@ export class Day {
         for(const id of order.items)this.reserved[id]+=order.need[id];
         order.stage = 'accepted';
         this.active = order;
+        this.revision++;
         return true;
     }
 
@@ -244,6 +440,7 @@ export class Day {
         order.stage = 'declined';
         this.declined++;
         this.checkClosing();
+        this.revision++;
         return true;
     }
 
@@ -253,6 +450,7 @@ export class Day {
         order.stage='deferred';
         this.deferred.push(order);
         this.checkClosing();
+        this.revision++;
         return true;
     }
 
@@ -265,6 +463,7 @@ export class Day {
             this.consumed[id] += order.need[id];
         }
         order.stage = 'picked';
+        this.revision++;
         return true;
     }
 
@@ -273,6 +472,7 @@ export class Day {
         order.stage = 'processing';
         order.remaining=products[order.kind].duration;
         if(products[order.kind].station==='stove')this.active=this.nextJob();
+        this.revision++;
         return true;
     }
 
@@ -281,6 +481,7 @@ export class Day {
         order.remaining=0;
         order.stage = 'ready';
         if(!this.active||this.blocked(this.active))this.active=order;
+        this.revision++;
         return true;
     }
 
@@ -293,6 +494,7 @@ export class Day {
         order.seat=-1;
         this.active=this.nextJob();
         this.checkClosing();
+        this.revision++;
         return true;
     }
 
@@ -313,6 +515,7 @@ export class Day {
         this.cash -= fee;
         this.wages += fee;
         this.staff = level;
+        this.revision++;
         return true;
     }
 }

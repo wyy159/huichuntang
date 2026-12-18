@@ -114,8 +114,9 @@ module.exports=({overlay,openingMenu,node,ui,plate,tag,label,objects})=>{
  }
  txt(details,'Footer',-152,-181,715,18,'每单成本按药材进价计算，雇工费另计。',faded);
  btn(details,'Page',380,-181,228,'下一页',jade,20,42);
- btn(closing,'Back',-402,-249,200,'回铺查看','#815132',21,48);
- btn(closing,'Layout',-155,-249,237,'布置药铺',jade,21,48);
- btn(closing,'Sleep',155,-249,241,'歇业就寝',red,22,48);
+ btn(closing,'Back',-407,-249,200,'回铺查看','#815132',21,48);
+ btn(closing,'Layout',-171,-249,224,'布置药铺',jade,21,48);
+ btn(closing,'Save',66,-249,202,'存档',jade,21,48);
+ btn(closing,'Sleep',362,-249,292,'歇业就寝',red,22,48);
  return {market,closing,rumor};
 };

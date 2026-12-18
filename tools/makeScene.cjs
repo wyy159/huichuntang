@@ -201,7 +201,7 @@ const guestTags=Array.from({length:5},(_,i)=>tag(guestTagsWrap,'GuestTag'+(i+1),
 }).labelId);
 const statusTag=tag(hud,'CashBadge',{x:-302,y:321,w:154,h:46,fill:'#193d39',size:23,text:'100 文',labelX:18,labelW:96});
 const scoreTag=tag(hud,'ServedBadge',{x:-128,y:321,w:173,h:46,fill:'#193d39',size:21,text:'已处理 0/7',labelX:17,labelW:122});
-const clockTag=tag(hud,'DayBadge',{x:95,y:321,w:177,h:46,fill:'#193d39',size:22,text:'暂停',labelX:17,labelW:134});
+const clockTag=tag(hud,'DayBadge',{x:61,y:321,w:177,h:46,fill:'#193d39',size:22,text:'暂停',labelX:17,labelW:134});
 const muteTag=tag(hud,'MuteButton',{x:294,y:321,w:46,h:46,fill:'#173f38',size:22,text:''});
 const stockTag=tag(hud,'StockButton',{x:400,y:321,w:137,h:46,fill:'#193d39',size:21,text:'药材簿',labelX:18,labelW:88});
 const hireTag=tag(hud,'HireBadge',{x:551,y:321,w:137,h:46,fill:'#193d39',size:21,text:'伙计',labelX:18,labelW:90});
@@ -299,8 +299,11 @@ ui(cabinetPanel,1280,720);
 const modelRoot=node('DrawerCloseUp',world,{layer:DEFAULT_LAYER,x:10000,active:false});
 const detailCamera=node('DrawerCamera',modelRoot,{layer:DEFAULT_LAYER,z:1500});
 camera(detailCamera,{priority:5,orthoHeight:360,near:1,far:3000,clearFlags:6,visibility:DEFAULT_LAYER});
-const frame=node('HerbCabinet',cabinetPanel,{y:84,scale:[.76,.76,1]});
-ui(frame,790,580);
+const {cabinetLayout,drawerCenter,paperCapacity,arrowHitWidth,countY,prescriptionY,prescriptionScale,toolbarY,ribbonY}=
+ require('../assets/scripts/CabinetLayout.ts');
+const shelf=cabinetLayout();
+const frame=node('HerbCabinet',cabinetPanel,{x:shelf.cabinetX,y:shelf.cabinetY,scale:[shelf.scale,shelf.scale,1]});
+ui(frame,826,616);
 
 const caption=(parent,name,x,y,w,h,size,text,color='#542f20',bold=false)=>{
  const n=node(name,parent,{x,y});ui(n,w,h);
@@ -309,59 +312,68 @@ const caption=(parent,name,x,y,w,h,size,text,color='#542f20',bold=false)=>{
 const drawers=[],names=[];
 const {herbs}=require('./load-day.cjs');
 herbs.forEach(({name,slot},i)=>{
- const x=122*(slot%6-2.5),y=(2-Math.floor(slot/6))*90*Math.cos(Math.PI/18);
+ const {x,front:y}=drawerCenter(slot);
  const face=node('Drawer'+(i+1),frame,{x,y});ui(face,121,88);
  drawers.push(ref(face));
- names.push(ref(caption(frame,'Name'+i,x,y+12,68,29,22,name,'#492718',true)));
+ names.push(ref(caption(frame,'Name'+i,x,y+12,71,34,name.length>2?22:24,name,'#402012',true)));
 });
-// 木夹板上的纸单使用与 Blender 原稿相同的坐标，药名和数量各占一列。
-const paper=node('Prescription',cabinetPanel,{x:466,y:88});
+// 取药与收屉热区继承药柜的缩放，层级放在所有药屉上方。
+const herbHit=node('HerbHit',frame,{active:false});ui(herbHit,116,68);
+const trayFace=node('TrayFace',frame,{active:false});ui(trayFace,116,66);
+const side=node('Dispensing',cabinetPanel,{x:shelf.sideX});ui(side,shelf.column,680);
+const paper=node('Prescription',side,{y:prescriptionY,scale:[prescriptionScale,prescriptionScale,1]});
 ui(paper,250,294);
 function ink(name,x,y,w,size,text,color,bold=true){
  const id=caption(paper,name,x,y,w,size+10,size,text,color,bold);
  objects[id]._fontFamily='KaiTi';
  return id;
 }
-const heading=ink('Guest',0,67,203,21,'1 号客人  ·  药包','#234738');
+const heading=ink('Guest',0,67,208,22,'1号 · 春和散 · 药包','#234738');
 const rowY=[21,-17];
-const lines=rowY.map((y,i)=>ref(ink('Herb'+i,-60,y,80,23,'白芍','#48271a')));
-const quantities=rowY.map((y,i)=>ref(ink('Quantity'+i,60,y,76,22,'2 份','#48271a')));
-const basket=ink('Basket',0,-66,139,18,'尚未取药','#254737');
-const note=ink('Note',0,-99,139,16,'请按药单取药','#3b5039');
-const herbHit=node('HerbHit',cabinetPanel);ui(herbHit,89,49);
-const trayFace=node('TrayFace',cabinetPanel);ui(trayFace,89,41);
+const lines=rowY.map((y,i)=>ref(ink('Herb'+i,-60,y,80,25,'白芍','#48271a')));
+const quantities=rowY.map((y,i)=>ref(ink('Quantity'+i,60,y,80,24,'0/2 份','#48271a')));
+const basket=ink('Basket',-2,-66,146,21,'已取 0/3 份','#254737');
+const note=ink('Note',-2,-99,146,20,'','#3b5039');
 const stacks=[],pileCounts=[];
-const paperCenterY=-219, cellWidth=94;
-for(let j=0;j<6;j++){
- const stack=node('PaperStack'+j,cabinetPanel,{y:paperCenterY,active:false});ui(stack,cellWidth,108);
- const count=caption(stack,'Count',0,-36,cellWidth-12,32,19,'','#492719',true);
+const wrapping=node('Wrapping',side,{y:-145});ui(wrapping,shelf.column,146);
+for(let j=0;j<paperCapacity;j++){
+ const stack=node('PaperStack'+j,wrapping,{active:false});ui(stack,shelf.cellWidth,102);
+ const count=caption(stack,'Count',0,countY,shelf.cellWidth-4,32,22,'','#492719',true);
  objects[count]._fontFamily='KaiTi';
  stacks.push(ref(stack));pileCounts.push(ref(count));
 }
-const page=tag(cabinetPanel,'NextPaper',{x:466,y:-307,w:215,h:48,fill:'#184337',size:19,text:'翻看下一页'});
-const amount=caption(cabinetPanel,'Amount',-464,105,304,44,23,'点药名拉开抽屉','#ffe4a8',true);
-caption(cabinetPanel,'Take',-464,46,300,38,20,'点屉中药材取一份','#fff1c8');
-caption(cabinetPanel,'Return',-464,5,300,38,20,'点纸上药材退一份','#fff1c8');
-caption(cabinetPanel,'Fold',-464,-36,300,38,20,'点屉面收回抽屉','#fff1c8');
-const paperHint=caption(cabinetPanel,'PaperHint',0,paperCenterY,560,46,24,'包 药 纸','#815336',true);
+const paperHint=caption(wrapping,'PaperHint',0,0,240,48,26,'包 药 纸','#815336',true);
 objects[paperHint]._fontFamily='KaiTi';
-const resetTray=tag(cabinetPanel,'Reset',{x:466,y:-154,w:215,h:58,fill:'#795239',size:22,text:'全放回'});
-const submitTray=tag(cabinetPanel,'Confirm',{x:466,y:-237,w:215,h:58,fill:'#ae4024',size:24,text:'确认抓药',bold:true});
-const backToShop=tag(cabinetPanel,'Back',{x:-481,y:247,w:162,h:48,fill:'#184337',size:21,text:'‹  回药铺'});
-caption(cabinetPanel,'Title',-464,182,300,52,30,'百  子  柜','#fff1c8',true);
+function cabinetTag(parent,name,variant,options){
+ const t=tag(parent,name,{bold:true,...options});
+ objects[t.badgeId].variant=variant;
+ return t;
+}
+const heatTag=cabinetTag(side,'CabinetHeat','classic',{y:ribbonY,w:shelf.column-32,h:50,fill:'#184337',size:21,text:'炉上煎药中',active:false});
+const [prevPage,nextPage]=[-1,1].map(dir=>{
+ const arrow=node(dir<0?'PrevPaper':'NextPaper',wrapping,{x:dir*shelf.arrowX,active:false});
+ ui(arrow,arrowHitWidth,92);
+ graphics(arrow);
+ return ref(arrow);
+});
+const resetTray=cabinetTag(side,'Reset','paper',{x:-106,y:toolbarY,w:130,h:68,fill:'#f6e4c0',labelColor:'#55341e',size:24,text:'全放回'});
+const submitTray=cabinetTag(side,'Confirm','plaque',{x:72,y:toolbarY,w:200,h:74,fill:'#a83d22',size:28,text:'确认抓药'});
+const backToShop=cabinetTag(cabinetPanel,'Back','plaque',{x:shelf.backX,y:shelf.backY,w:112,h:60,fill:'#184337',size:22,text:'‹ 回药铺'});
 const cabinetView=comp(cabinetPanel,compressUuid(readMeta('Cabinet').uuid),{
- modelRoot:ref(modelRoot),drawers,herbHit:ref(herbHit),stacks,counts:pileCounts,
- page:ref(page.rootId),pageLabel:ref(page.labelId),paperHint:ref(paperHint),trayFace:ref(trayFace),
- names,amount:ref(amount),lines,quantities,heading:ref(heading),basket:ref(basket),note:ref(note),
+ modelRoot:ref(modelRoot),frame:ref(frame),side:ref(side),wrapping:ref(wrapping),heat:ref(heatTag.rootId),
+ drawers,herbHit:ref(herbHit),stacks,counts:pileCounts,
+ prevPage,nextPage,paperHint:ref(paperHint),trayFace:ref(trayFace),
+ names,lines,quantities,heading:ref(heading),basket:ref(basket),note:ref(note),
  backButton:ref(backToShop.rootId),clearButton:ref(resetTray.rootId),confirmButton:ref(submitTray.rootId)
 });
 
-const heatTag=tag(cabinetPanel,'CabinetHeat',{x:-462,y:-112,w:274,h:44,fill:'#184337',size:19,text:'炉上煎药中',active:false});
 const phaseTag=tag(overlay,'Phase',{x:-505,y:321,w:229,h:48,fill:'#174536',size:22,text:'第 1 日 · 清晨备货',bold:true,labelX:14,labelW:193});
 const skyIcon=node('SunMoon',phaseTag.rootId,{x:-91});ui(skyIcon,36,36);
 const phaseArt=graphics(skyIcon);
 const layoutUi=require('./layout.cjs')({overlay,hud,node,ui,tag,plate,label,graphics,objects});
+const saves=require('./saves.cjs')({overlay,hud,node,ui,tag,plate,label,graphics,objects});
 const hallProps={
+ savePanel:ref(saves.panel),saveButton:ref(saves.button),
  layoutPanel:ref(layoutUi.panel),layoutButton:ref(layoutUi.open),
  journalPanel:ref(journalPanel),journalButton:ref(journalButton),rumorLabel:ref(rumor),
  hireTitles:[ref(junior.nameTag.labelId),ref(senior.nameTag.labelId)],

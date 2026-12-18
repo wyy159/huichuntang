@@ -1,5 +1,5 @@
 import {Node,AudioClip,AudioSource,resources,Sprite,SpriteFrame,Texture2D,UITransform,Label,sys} from 'cc';
-const iconNames='coin patients staff sound mute pack bowl patch stove cabinet pause play shop'.split(' ');
+const iconNames='coin patients staff sound mute pack bowl patch stove cabinet pause play shop desk check'.split(' ');
 type Sound='bell'|'tap'|'cash'|'fire'|'ready';
 export class Media {
  sign(parent:Node){
@@ -37,6 +37,7 @@ export class Media {
  icon(l:Label,key:string,x=0,size=38,y=0){
   const parent=l.node.parent!;let n=parent.getChildByName('icon');
   if(!n){n=new Node('icon');parent.addChild(n);n.layer=parent.layer;n.addComponent(UITransform).setContentSize(size,size);const sprite=n.addComponent(Sprite);sprite.sizeMode=Sprite.SizeMode.CUSTOM;sprite.trim=false}
+  const ui=n.getComponent(UITransform);if(ui)ui.setContentSize(size,size);
   n.setPosition(x,y);const sprite=n.getComponent(Sprite)!;const f=this.frames.get(key);if(f&&sprite.spriteFrame!==f)sprite.spriteFrame=f;
  }
 }

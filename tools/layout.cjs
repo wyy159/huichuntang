@@ -9,7 +9,7 @@ module.exports=({overlay,hud,node,ui,tag,plate,label,graphics,objects})=>{
   const type=objects[label(id,{text:str,color:col,size,bold:true})];
   if(brush)type._fontFamily='KaiTi';
  }
- const open=tag(hud,'LayoutButton',{x:100,y:321,w:192,h:46,fill:'#805029',text:'布置药铺',size:22,labelX:18,labelW:133,bold:true}).rootId;
+ const open=tag(hud,'LayoutButton',{x:61,y:321,w:177,h:46,fill:'#805029',text:'布置药铺',size:22,labelX:18,labelW:133,bold:true}).rootId;
  icon(open,-61,0,32);
  const panel=node('Layout',overlay,{active:false});ui(panel,1280,720);
  const ground=node('Floor',panel);ui(ground,4000,4000);

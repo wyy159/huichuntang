@@ -2,6 +2,13 @@ import {Color, Label, Node} from 'cc';
 import {Badge} from './Badge';
 import type {Day} from './Day';
 
+export type JournalSnapshot = {
+    completedOn:number[];
+    progress:number[];
+    priorSales:number; // 只含昨天及更早的成交，今天的成交从当日账本读取
+    names:string[];
+};
+
 const chapters=['初掌药铺','三样手艺','渐有起色','布置药铺'];
 // 名称、提示、目标值。目标均可提前达成，未完成的条目不会卡住后面的章节。
 const goals: [string,string,number][]=[
@@ -31,6 +38,26 @@ function text(p:Node,n:string,s:string,color?:string){
     if(color)label.color=new Color().fromHEX(color);
 }
 
+// 结清进货后可能还停在药市，尚未刷新 HUD。写入存档时在副本上计算
+// 同一份进度，既能记录最后一次交易，也不会提前消耗手记的达成提示。
+function measure(day:Day,priorSales:number,names:Set<string>,progress:number[],complete:(i:number)=>void){
+    let concurrent=0,grabbed=false;
+    for(const o of day.orders){
+        if(o.stage==='sold')names.add(o.recipe.name);
+        if(o.stage==='picked'||o.stage==='processing'||o.stage==='ready'||o.stage==='sold')grabbed=true;
+        if(o.stage==='accepted'||o.stage==='picked'||o.stage==='processing'||o.stage==='ready')concurrent++;
+    }
+    const total=priorSales+day.served;
+    const now=[day.bought,Number(day.phase!=='morning'),Number(grabbed),total,
+        ...day.counts,Number(day.closed),total,names.size,concurrent,day.staff];
+    for(let i=0;i<now.length;i++){
+        const target=goals[i][2];
+        if(progress[i]===target)continue;
+        progress[i]=Math.min(target,Math.max(progress[i],now[i]));
+        if(progress[i]===target)complete(i);
+    }
+}
+
 export class Journal {
     private readonly panel:Node;
     private readonly button:Node;
@@ -56,6 +83,59 @@ export class Journal {
         chapters.forEach((_,i)=>child(panel,'Chapter'+i).on(Node.EventType.TOUCH_END,()=>{
             sound();this.chapter=i;this.draw();
         }));
+    }
+
+    snapshot():JournalSnapshot{
+        const completedOn=this.completedOn.slice(),progress=this.progress.slice();
+        const day=this.day,names=new Set(this.names);
+        if(day)measure(day,this.priorSales,names,progress,i=>completedOn[i]=day.number);
+        return {completedOn,progress,priorSales:this.priorSales,names:Array.from(names)};
+    }
+
+    static decode(raw:unknown,day:Day):JournalSnapshot{
+        if(!raw||typeof raw!=='object')throw Error('掌柜手记缺失');
+        const {completedOn,progress,priorSales,names}=raw as JournalSnapshot;
+        if(!Array.isArray(completedOn)||!Array.isArray(progress)||
+            completedOn.length!==goals.length||progress.length!==goals.length)
+            throw Error('掌柜手记卷目不完整');
+        for(let i=0;i<goals.length;i++){
+            const date=completedOn[i],amount=progress[i],target=goals[i][2];
+            if(!Number.isSafeInteger(date)||date<0||date>day.number||
+                !Number.isSafeInteger(amount)||amount<0||amount>target||(date>0)!==(amount===target))
+                throw Error('掌柜手记进度或完成日期无效');
+        }
+        if(!Number.isSafeInteger(priorSales)||priorSales<0||priorSales>(day.number-1)*20)
+            throw Error('手记中的往日成交数无效');
+        const total=priorSales+day.served;
+        if(!Array.isArray(names)||names.length>total||(!names.length&&total>0))
+            throw Error('手记中的方笺数量无效');
+        const unique=new Set<string>();
+        for(const name of names){
+            if(typeof name!=='string'||!day.hasRecipe(name)||unique.has(name))
+                throw Error('手记中的方笺记录无效');
+            unique.add(name);
+        }
+        const sold=new Set(day.orders.filter(o=>o.stage==='sold').map(o=>o.recipe.name));
+        const current=progress.slice();
+        measure(day,priorSales,unique,current,()=>{});
+        if(names.length-sold.size>priorSales||unique.size!==names.length||current.some((n,i)=>n!==progress[i])||
+            progress[3]!==Number(total>0)||progress[8]!==Math.min(total,goals[8][2])||
+            progress[9]!==Math.min(names.length,goals[9][2]))
+            throw Error('掌柜手记与账本不符');
+        return {completedOn:completedOn.slice(),progress:progress.slice(),priorSales,names:names.slice()};
+    }
+
+    restore(day:Day,value:JournalSnapshot|null){
+        // 直接绑定今天，避免 refresh 把读档前的这一日再次计入往日成交。
+        this.day=day;
+        this.priorSales=value?.priorSales??0;
+        this.names=new Set(value?.names);
+        this.progress=value?value.progress.slice():goals.map(()=>0);
+        for(let i=0;i<goals.length;i++)this.completedOn[i]=value?.completedOn[i]??0;
+        this.chapter=this.hintIndex=this.flashUntil=0;
+        this.flashedGoal=-1;
+        this.earned.length=0;
+        this.flash=this.lastHint='';
     }
 
     show(day:Day,time:number){
@@ -90,20 +170,7 @@ export class Journal {
             this.flashUntil=0;
             this.earned.length=0;
         }
-        let concurrent=0,grabbed=false;
-        for(const o of day.orders){
-            if(o.stage==='sold')this.names.add(o.recipe.name);
-            if(o.stage==='picked'||o.stage==='processing'||o.stage==='ready'||o.stage==='sold')grabbed=true;
-            if(o.stage==='accepted'||o.stage==='picked'||o.stage==='processing'||o.stage==='ready')concurrent++;
-        }
-        const total=this.priorSales+day.served;
-        const now=[day.bought,Number(day.phase!=='morning'),Number(grabbed),total,
-            ...day.counts,Number(day.closed),total,this.names.size,concurrent,day.staff];
-        for(let i=0;i<now.length;i++){
-            if(this.completedOn[i])continue;
-            this.progress[i]=Math.max(this.progress[i],now[i]);
-            if(this.progress[i]>=goals[i][2])this.complete(day,i);
-        }
+        measure(day,this.priorSales,this.names,this.progress,i=>this.complete(day,i));
         const count=this.earned.length;
         if(count){
             this.flashedGoal=this.earned[0];
@@ -128,8 +195,8 @@ export class Journal {
         if(hint===this.lastHint)return;
         this.lastHint=hint;
         text(this.button,'Count',this.doneCount+' / '+goals.length);
-        text(this.button,'Hint',hint,earned?'#ffed96':paper);
-        this.button.getComponent(Badge)!.setFill(earned?'#984323':'#173f38f5');
+        text(this.button,'Hint',hint,earned?'#a03a22':'#7a5c40');
+        this.button.getComponent(Badge)!.setFill(earned?'#f2d49a':'#f7e6c5');
     }
 
     private draw(){

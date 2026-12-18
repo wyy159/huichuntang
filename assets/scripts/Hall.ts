@@ -8,6 +8,8 @@ import {Props} from './Props';
 import {waypoint, walkable, chairs, stations, applyLayout, originalLayout} from './Routes';
 import {Furniture} from './Furniture';
 import {LayoutBook, samePlacement} from './LayoutBook';
+import {Progress, Resume, SaveBook, ServiceState} from './SaveBook';
+import {SavePanel} from './SavePanel';
 import {LayoutEditor, editScale, editCenter} from './LayoutEditor';
 import {paintTool} from './LayoutIcons';
 import {Media} from './Media';
@@ -15,6 +17,7 @@ import {Physician} from './Physician';
 import {Cabinet} from './Cabinet';
 import {Market,Closing} from './Books';
 import {Badge} from './Badge';
+import {HudSkin} from './HudSkin';
 const dist=Math.hypot;
 type Actor={root:Node,parts:Record<string,Node>,step:number,scale:number,shadow:Node,gait:number,hunch:number};
 type Guest={actor:Actor,tag:Label,order:Order|null};
@@ -70,6 +73,18 @@ export class Hall extends Component {
  @property(Node) journalPanel:Node=null!;
  @property(Node) layoutPanel:Node=null!;
  @property(Node) layoutButton:Node=null!;
+ @property(Node) savePanel:Node=null!;
+ @property(Node) saveButton:Node=null!;
+ private saves=new SaveBook();
+ private saveView!:SavePanel;
+ private freshRules!:typeof settings;
+ private saveFromLedger=false;
+ private saveError='';
+ private savedRevision=-1;
+ private saveElapsed=0;
+ private savePending=false;
+ private background=false;
+ private skipElapsed=false;
  private plans=new LayoutBook();
  private furniture!:Furniture;
  private editor!:LayoutEditor;
@@ -158,25 +173,28 @@ export class Hall extends Component {
  private helperJob='待命';
 
  protected onLoad(){
-  for(const n of [this.openingMenu,this.ledgerPanel,this.offersPanel,this.stockPanel,this.orderPanel,this.layoutPanel,this.hud])n.active=false;
+  for(const n of [this.openingMenu,this.ledgerPanel,this.offersPanel,this.stockPanel,this.orderPanel,this.layoutPanel,this.savePanel,this.hud])n.active=false;
   this.phaseLabel.node.parent!.active=false;
   this.loadingHint.active=true;
+  (window as any).__hcLoading?.stage?.('正在布置前厅与柜台…');
   this.media=new Media(this.node);
   const click=()=>this.media.sound('tap');
   const back=()=>{this.panel(null);this.hud.active=true;this.refresh()};
   this.journal=new Journal(this.journalPanel,this.journalButton,click,back);
   this.market=new Market(this.marketPanel,click,back);
   this.closing=new Closing(this.ledgerPanel,click,()=>this.sleep(),back);
+  this.saveView=new SavePanel(this.savePanel,this.saves,()=>this.capture(),()=>this.saveNow(true),
+    game=>this.startSession(game),()=>this.closeSaves(),click);
   this.cabinetView.node.active=false;
   this.cabinetView.bind(done=>{
-   this.panel(null);this.hud.active=true;
+   this.panel(null);this.hud.active=this.phaseLabel.node.parent!.active=true;
    this.steppedBack=!done;
    if(done)this.media.sound('ready');
    this.refresh();
-  },()=>this.media.sound('tap'));
+  },()=>this.media.sound('tap'),()=>{this.savePending=true});
   this.bindUi();
  }
- private fail(text:string){this.loadingHint.active=true;this.loadingText.string=text}
+ private fail(text:string){this.loadingHint.active=true;this.loadingText.string=text;(window as any).__hcLoading?.fail?.(text)}
 
  private panel(next:Node|null){
   if(this.menu)this.menu.active=false;
@@ -193,6 +211,8 @@ export class Hall extends Component {
  }
  private bindUi(){
   const tap=(button:Node,callback:()=>void)=>button.on(Node.EventType.TOUCH_END,callback);
+  tap(this.saveButton,()=>this.openSaves());
+  tap(this.ledgerPanel.getChildByName('Save')!,()=>this.openSaves());
   tap(this.layoutButton,()=>this.openLayout());
   tap(this.ledgerPanel.getChildByName('Layout')!,()=>this.openLayout());
   tap(this.journalButton,()=>{
@@ -231,7 +251,8 @@ export class Hall extends Component {
   tap(this.clockButton,()=>{
    if(this.menu||this.day.phase!=='business')return;
    this.paused=!this.paused;this.keys.clear();this.stop();
-   this.media.icon(this.clock,this.paused?'play':'pause',-60,30);
+   this.savePending=true;
+   this.media.icon(this.clock,this.paused?'play':'pause',0,27);
    this.media.sound('tap');this.refresh();
   });
   tap(this.hireButton,()=>this.showOffers());
@@ -270,9 +291,8 @@ export class Hall extends Component {
    const close=()=>{if(this.menu===panel){this.draft=null;this.panel(null)}};
    tap(back,close);tap(backdrop,close);tap(card,()=>{});
   }
-  [this.zoomOut,this.zoomIn].forEach((n,i)=>{
-   tap(n,()=>{if(this.playing)this.zoom=Math.min(1.26,Math.max(.85,this.zoom+(i?.1:-.1)))});
-  });
+  // 简化缩放：一颗按钮在“放大 / 还原”之间切换
+  tap(this.zoomOut,()=>{if(this.playing)this.zoom=this.zoom>1.01?1:1.18});
   this.slips.forEach((l,i)=>tap(l.node.parent!,()=>this.review(this.visibleOrders()[i])));
   this.guestTags.forEach((l,i)=>worldTap(l.node.parent!,()=>this.review(this.guests[i].order)));
  }
@@ -280,7 +300,7 @@ export class Hall extends Component {
   profiler.hideStats();
   if(!PREVIEW&&typeof fetch==='function')this.settingsWarning=await loadSettings();
   if(!this.isValid)return;
-  this.day=new Day();
+  this.freshRules={...settings};
   // 机位固定在场景节点 SpringCamera 上；运行时朝向原点。
   this.cam.node.setPosition(10,19,22);this.cam.node.lookAt(Vec3.ZERO);
   this.paint.initialize({effectName:'builtin-unlit',defines:{USE_VERTEX_COLOR:true},states:{rasterizerState:{cullMode:gfx.CullMode.NONE}}});
@@ -427,30 +447,154 @@ export class Hall extends Component {
    const actor=this.person(data[key],'来客'+(i+1),0,6,root,profiles[key]);actor.root.active=false;
    this.guests.push({actor,tag:this.guestTags[i],order:null});
   });
-  this.installLayout();
-  if(this.plans.warning)this.message(this.plans.warning);
   this.media.icon(this.status,'coin',-46,34);
   this.media.icon(this.score,'patients',-61,34);
   this.media.icon(this.hire,'staff',-44,33);
   this.media.icon(this.stockLabel,'cabinet',-44,32);
-  this.media.icon(this.clock,'pause',-60,30);
+  this.media.icon(this.clock,'pause',0,27);
   this.media.icon(this.mute,this.media.muted?'mute':'sound',0,36);
   this.media.icon(this.stove,'stove',-67,28);
   this.openingMenu.getChildByName('匾额')!.active=false;
-  if(this.settingsWarning){
-   console.warn(this.settingsWarning);
-   this.message('配置异常，已用默认值 · '+this.settingsWarning);
-   this.until=10;
-  }
+  if(this.settingsWarning)console.warn(this.settingsWarning);
   this.media.icon(this.marketLabel,'cabinet',-77,36);
+  HudSkin.apply(this.hud,this.media,this.phaseLabel.node.parent!);
   input.on(Input.EventType.KEY_DOWN,this.down,this);input.on(Input.EventType.KEY_UP,this.up,this);
   input.on(Input.EventType.TOUCH_START,this.begin,this);input.on(Input.EventType.TOUCH_MOVE,this.move,this);
   input.on(Input.EventType.TOUCH_END,this.stop,this);input.on(Input.EventType.TOUCH_CANCEL,this.stop,this);
+  this.ready=true;
+  const slots=this.saves.list();
+  if(slots.some(s=>s.raw!==null||s.game)){
+   // 等玩家决定读哪份档，启动页不推进时间，也不写进度。
+   if(slots[0].game)this.plans.restore(slots[0].game.plans);
+   this.furniture.show(this.plans.layout);
+   for(const a of [this.keeper,this.helper,...this.guests.map(g=>g.actor)])a.shadow.active=a.root.active;
+   this.panel(this.savePanel);
+   this.saveView.show(slots,true,false,this.settingsWarning?'配置异常，新局将使用默认参数。':'');
+  }else{
+   this.saves.begin(slots[0]);
+   this.startSession();
+  }
+  document.addEventListener('visibilitychange',this.visibility);
+  window.addEventListener('pagehide',this.hidePage);
+  window.addEventListener('pageshow',this.visibility);
   this.loadingHint.active=false;
-  this.started=this.ready=true;
-  this.hud.active=true;this.phaseLabel.node.parent!.active=true;
+  (window as any).__hcLoading?.done?.();
+ }
+
+ private capture():Progress{
+  const position=(a:Actor):Point=>[a.root.position.x,a.root.position.z];
+  const guests:ServiceState['guests']=[];
+  // 已处理完、正在走出店门的客人不再占用挂点。恢复时不用重演交接和离店。
+  for(const {actor,order:o} of this.guests){
+   if(o&&(o.seat>=0||o.stage==='enter'||o.stage==='waiting'))guests.push({serial:o.serial,at:position(actor)});
+  }
+  const collected=this.day.jobs.filter(o=>this.collected.has(o)).map(o=>o.serial);
+  return {day:this.day,journal:this.journal.snapshot(),cabinet:this.cabinetView.snapshot(this.day),
+   plans:this.plans.snapshot(),service:{
+    keeper:position(this.keeper),helper:position(this.helper),guests,collected,
+    receiving:this.receiving?.serial??null,exchange:Math.max(0,this.exchangeUntil-this.time),
+    walking:this.walking,steppedBack:this.steppedBack||this.menu===this.cabinetView.node,
+    paused:this.paused,zoom:this.zoom,
+   }};
+ }
+ private saveNow(force=false){
+  if(!this.started||!this.ready)return '';
+  const error=this.saves.auto(this.capture(),force);
+  this.savedRevision=this.day.revision;
+  this.savePending=false;this.saveElapsed=0;
+  if(error!==this.saveError){
+   this.saveError=error;
+   for(const button of [this.saveButton,this.ledgerPanel.getChildByName('Save')!]){
+    button.getComponent(Badge)!.fill=new Color().fromHEX(error?'#a53823':'#16483d');
+    button.getChildByName('Label')!.getComponent(Label)!.string=error?'未保存':'存档';
+   }
+   if(error)this.message(error);
+  }
+  return error;
+ }
+ // 同一帧的出库、手记和角色变化合为一次写入。制作倒计时每两秒补存。
+ lateUpdate(delta:number){
+  if(!this.started||this.background||this.menu===this.savePanel)return;
+  this.saveElapsed+=delta;
+  const tick=this.saveElapsed>=2&&!this.paused&&(!this.menu||this.menu===this.cabinetView.node||this.menu===this.orderPanel)
+    &&(this.day.processing('stove')||this.day.processing('desk'));
+  if(this.savePending||this.day.revision!==this.savedRevision||tick)this.saveNow();
+ }
+ private hidePage=()=>{
+  if(!this.background&&this.menu!==this.savePanel)this.saveNow();
+  this.background=true;this.stop();this.keys.clear();
+ };
+ private visibility=()=>{
+  if(document.hidden){this.hidePage();return}
+  if(this.background)this.skipElapsed=true;
+  this.background=false;
+ };
+ private openSaves(){
+  if(!this.ready||!this.started||this.menu&&this.menu!==this.ledgerPanel)return;
+  this.media.sound('tap');
+  this.saveFromLedger=this.menu===this.ledgerPanel;
+  const error=this.saveNow();
+  this.hud.active=this.phaseLabel.node.parent!.active=false;
+  this.panel(this.savePanel);
+  this.saveView.show(this.saves.list(),false,this.saveFromLedger,error);
+ }
+ private closeSaves(){
+  if(!this.started||this.menu!==this.savePanel)return;
+  this.phaseLabel.node.parent!.active=true;
+  if(this.saveFromLedger)this.ledger();
+  else{this.panel(null);this.hud.active=true;this.refresh()}
+ }
+
+ private startSession(saved?:Resume){
+  if(this.menu===this.savePanel)this.media.start();
+  this.panel(null);
+  Object.assign(settings,saved?.rules??this.freshRules);
+  const d=this.day=saved?.day??new Day();
+  const state=saved?.service;
+  this.started=true;
+  this.lastPhase='';this.until=0;this.focus=0;
+  this.settled=d.closed;this.draft=null;this.confirming=false;
+  this.helperJob='待命';this.receiving=state?.receiving?d.orders[state.receiving-1]:null;
+  this.walking=state?.walking??false;
+  this.steppedBack=state?.steppedBack??false;
+  this.exchangeUntil=state?.exchange?this.time+state.exchange:0;
+  this.collected=new WeakSet<Order>();
+  for(const serial of state?.collected??[])this.collected.add(d.orders[serial-1]);
+  this.paused=!!state?.paused&&d.phase==='business';
+  this.zoom=state?.zoom??1;
+  this.media.icon(this.clock,this.paused?'play':'pause',0,27);
+  for(const g of this.guests){
+   this.props.hold(g.actor.root,'none');
+   g.order=null;g.actor.root.active=false;
+  }
+  this.cabinetView.restore(d,saved?.cabinet??null);
+  this.journal.restore(d,saved?.journal??null);
+  if(saved)this.plans.restore(saved.plans);
+  this.installLayout();
+  this.helper.root.active=!!d.staff;
+  const place=(a:Actor,[x,z]:Point)=>{
+   a.root.setPosition(x,0,z);a.shadow.setPosition(x,0,z);
+  };
+  if(state){
+   if(walkable(...state.keeper))place(this.keeper,state.keeper);
+   if(walkable(...state.helper))place(this.helper,state.helper);
+   for(const {serial,at} of state.guests){
+    const o=d.orders[serial-1],g=this.guests[o.portrait];
+    g.order=o;g.actor.root.active=true;place(g.actor,at);
+    const seated=o.seat>=0&&near(g.actor,chairs[o.seat],.04);
+    g.actor.root.setRotationFromEuler(0,seated?this.seatYaw:169,0);
+    this.pose(g.actor,false,seated);
+   }
+  }
+  this.pose(this.helper,false,false);
+  this.hud.active=this.phaseLabel.node.parent!.active=true;
   paintTool(this.layoutButton);
-  this.refresh();
+  if(saved)this.message('已读取第 '+d.number+' 日的进度');
+  else if(this.settingsWarning){this.message('配置异常，已用默认值 · '+this.settingsWarning);this.until=this.time+10}
+  else if(this.plans.warning)this.message(this.plans.warning);
+  this.layout();this.refresh();
+  if(d.closed)this.ledger();
+  this.saveNow();
  }
  private message(text:string){this.notice.string=text;this.until=this.time+2.4}
  private installLayout(){
@@ -499,7 +643,7 @@ export class Hall extends Component {
   this.layout();this.lighting(true);this.editor.open();
  }
  private returnFromLayout(applied:boolean,persisted:boolean){
-  if(applied)this.installLayout();
+  if(applied){this.installLayout();this.savePending=true}
   this.keeper.root.active=true;
   this.helper.root.active=!!this.day.staff;
   for(const guest of this.guests)guest.actor.root.active=!!guest.order;
@@ -524,6 +668,7 @@ export class Hall extends Component {
  private sleep(){
   if(this.menu!==this.ledgerPanel||!this.settled)return;
   this.day=new Day(this.day.number+1,this.day);
+  this.savePending=true;
   this.until=0;this.walking=this.settled=this.steppedBack=false;
   this.receiving=null;this.exchangeUntil=0;
   this.keeper.root.setPosition(reception[0],0,reception[1]);
@@ -534,7 +679,7 @@ export class Hall extends Component {
   if(this.lastPhase===d.phase)return;
   this.lastPhase=d.phase;
   const morning=d.phase==='morning',night=d.closed;
-  this.phaseLabel.string='第 '+d.number+' 日 · '+(morning?'清晨备货':night?'闭店经营':'营业中');
+  this.phaseLabel.string='第 '+d.number+' 日 · '+(morning?'备货':night?'闭店':'营业');
   const sky=morning?'#805024':night?'#403950':'#15483e';
   this.phaseLabel.node.parent!.getComponent(Badge)!.setFill(sky);
   const g=this.phaseArt;
@@ -559,7 +704,7 @@ export class Hall extends Component {
   if(morning)this.rumorLabel.string=d.rumor.line;
   this.marketButton.active=this.morningTip.node.parent!.active=morning||night;
   this.marketLabel.string=night?'盘点库存':'药材采购';
-  if(night)this.morningTip.string='已收铺  ·  可自由走动';
+  if(night)this.morningTip.string='已收铺 · 自由走动';
   this.clockButton.active=!morning&&!night;
   this.hireButton.active=!night;
   this.stockButton.active=!night;
@@ -707,7 +852,10 @@ export class Hall extends Component {
   if(this.day.closed){this.ledger();return}
   if(this.receiving||this.day.processing('desk'))return;
   const current=this.day.active;
-  if(current&&this.day.blocked(current))this.day.active=this.day.nextJob();
+  if(current&&this.day.blocked(current)){
+   this.day.active=this.day.nextJob();
+   this.savePending=true;
+  }
   if(!this.day.active){
    this.review(this.day.front);
    return;
@@ -716,6 +864,8 @@ export class Hall extends Component {
   if(this.destination())this.walking=true;
  }
  private down(e:EventKeyboard){
+  if(this.menu===this.savePanel){this.saveView.key(e.keyCode);return}
+  if(e.keyCode===KeyCode.KEY_M){this.openSaves();return}
   if(this.menu===this.layoutPanel){this.editor.key(e.keyCode);return}
   if(e.keyCode===KeyCode.KEY_B){this.openLayout();return}
   if(!this.playing)return;
@@ -730,6 +880,9 @@ export class Hall extends Component {
  }
  private stop(){this.stick=[0,0]}
  onDestroy(){
+  document.removeEventListener('visibilitychange',this.visibility);
+  window.removeEventListener('pagehide',this.hidePage);
+  window.removeEventListener('pageshow',this.visibility);
   input.off(Input.EventType.KEY_DOWN,this.down,this);
   input.off(Input.EventType.KEY_UP,this.up,this);
   input.off(Input.EventType.TOUCH_START,this.begin,this);
@@ -863,7 +1016,7 @@ export class Hall extends Component {
   }else if(o?.stage==='ready'&&this.day.staff===2){
    if(this.needsBowl(o)){
     this.helperJob='去取汤药';
-    if(to(stove))this.collected.add(o);
+    if(to(stove)){this.collected.add(o);this.savePending=true}
     return;
    }
    this.helperJob=`送到 ${o.serial} 号`;
@@ -878,6 +1031,7 @@ export class Hall extends Component {
   if(this.receiving||!this.atCounter(o,pickup))return;
   this.walking=false;
   this.exchangeUntil=this.time+.48;
+  this.savePending=true;
  }
  private station(dt:number,moved:boolean){
   const d=this.day,o=d.active;
@@ -906,7 +1060,7 @@ export class Hall extends Component {
   if(o.stage==='accepted'){
    if(!d.staff&&!this.steppedBack){
     this.walking=false;this.media.sound('tap');
-    this.hud.active=false;this.panel(this.cabinetView.node);
+    this.hud.active=this.phaseLabel.node.parent!.active=false;this.panel(this.cabinetView.node);
     this.cabinetHeat.node.parent!.active=false;
     this.cabinetView.open(d,o);
    }
@@ -925,6 +1079,7 @@ export class Hall extends Component {
     // 守在炉边等水开时，不自动接管掌柜。点单或走近药炉才取汤。
     if(!this.walking&&!moved)return;
     this.collected.add(o);
+    this.savePending=true;
     this.media.sound('tap');
     this.walking=true;
    }else this.placeOnTray(o);
@@ -983,8 +1138,8 @@ export class Hall extends Component {
   let hint='',action='';
   if(d.phase==='morning'){
    const early=d.front?.stage==='waiting'?d.front:null;
-   this.morningTip.string=early?'查看早客药单  ›':d.returns.length?'回头客 '+d.returns.length+' 位 · 备货查方':'点左侧按方备货';
-   hint=early?early.recipe.name+(d.missing(early).length?' · 药材尚缺':' · 药材齐备'):'开门后无法进货';
+   this.morningTip.string=early?'看早客药单':d.returns.length?'回头客 '+d.returns.length+' 位':'按方备货';
+   hint=early?early.recipe.name+(d.missing(early).length?' · 药材尚缺':' · 药材齐备'):'';
    action='开门迎客';
   }else if(d.closed&&this.settled){
    hint='今日利润 '+d.profit+' 文';
@@ -992,16 +1147,16 @@ export class Hall extends Component {
   }else if(this.receiving||!o||d.blocked(o)){
    const next=d.front,boiling=d.processing('stove');
    if(next?.stage==='waiting'){
-    hint=boiling?`${boiling.serial} 号煎制中 · 可继续接单`:d.jobs.length?'点左下药单切换工作':`柜前 ${d.queue.length} 位  ·  按到店顺序接单`;
+    hint=boiling?`${boiling.serial} 号煎制中 · 可继续接单`:d.jobs.length?'点左下药单切单':`柜前 ${d.queue.length} 位  ·  按到店顺序接单`;
     action=this.receiving?'前往柜台接单':`查看 ${next.serial} 号药单`;
    }else{
-    hint=d.closed?'客人离店后结账':boiling?'煎好有提示，可自由走动':'客人会在柜台左侧排队';
+    hint=d.closed?'客人离店后结账':boiling?'煎好有提示，可自由走动':'客人在柜台左侧排队';
     action=d.closed?'准备收铺':boiling?'煎制中 · '+Math.ceil(boiling.remaining)+' 秒':'等客人到柜台';
    }
   }else{
    const product=products[o.kind];
    hint=`${o.serial} 号${product.name}  ·  ${o.items.map(i=>herbs[i].name+"×"+o.need[i]).join('、')}`;
-   if(o.stage==='accepted'&&!d.staff){action='去百子柜抓药';if(!this.walking)hint='点击箭头所指的百子柜'}
+   if(o.stage==='accepted'&&!d.staff){action='去百子柜抓药';if(!this.walking)hint='跟箭头去百子柜'}
    else if(o.stage==='accepted'||o.stage==='picked')action=(product.station==='stove'?'去药炉':'去配药台')+product.work;
    else if(o.stage==='processing')action=product.work+'中 · '+Math.ceil(o.remaining)+' 秒';
    else if(this.exchangeUntil)action='柜台交药中';
@@ -1013,18 +1168,23 @@ export class Hall extends Component {
    }
    if(this.walking&&this.destination())action='前往'+(action.startsWith('去')?action.slice(1):'柜台交药');
   }
-  if(this.paused){hint='点击上方继续营业';action='已暂停'}
+  if(this.paused){hint='点上方的继续键';action='已暂停'}
   this.hint.string=hint;this.action.string=action;
+  this.hint.node.parent!.active=hint.length>0;
  }
  private refresh(){
   const d=this.day,o=d.active,p=this.keeper.root.position;
   for(const a of [this.keeper,this.helper,...this.guests.map(g=>g.actor)])a.shadow.active=a.root.active;
   this.phase();
   this.status.string=d.cash+' 文';
-  this.score.string=d.phase==='morning'&&!d.resolved?`今日 ${d.target} 位`:`已处理 ${d.resolved}/${d.target}`;
+  this.score.string=`${d.resolved}/${d.target}`;
   this.journal.refresh(d,this.time);
   this.clock.string=this.paused?'继续营业':'暂停营业';
   this.hire.string=d.staff===2?'熟手':d.staff?'进修':'伙计';
+  const hireDot=this.hud.getChildByName('HireBadge')?.getChildByName('HireDot');
+  if(hireDot)hireDot.active=d.staff>0;
+  const zoomLbl=this.zoomOut.getChildByName('Label')?.getComponent(Label);
+  if(zoomLbl)zoomLbl.string=this.zoom>1.01?'还原':'放大';
   this.notice.node.parent!.active=this.until>this.time;
   this.props.onCounter(this.exchangeUntil&&o?products[o.kind].icon:'none');
   const held=this.exchangeUntil?'none':o?.stage==='picked'?'pack':o?.stage==='ready'&&!this.needsBowl(o)?products[o.kind].icon:'none';
@@ -1048,9 +1208,11 @@ export class Hall extends Component {
    this.project(this.stove,stations.stoveTag[0],1.82,stations.stoveTag[1]);
   }
   this.displayOrders();this.guide();this.instructions();
+  HudSkin.relayout(this.hud);
  }
  update(delta:number){
-  if(!this.ready)return;
+  if(!this.ready||this.background)return;
+  if(this.skipElapsed){delta=0;this.skipElapsed=false}
   const atCabinet=this.menu===this.cabinetView.node;
   this.focus=Math.max(0,Math.min(1,this.focus+(atCabinet?1:-1)*delta*4));
   this.layout();

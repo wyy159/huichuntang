@@ -17,10 +17,31 @@ function defaults() {
         keeperSpeed:5, helperSpeed:4, guestSpeed:2.6, exitSpeed:2.9,
         duration:[2.5,2.5,20], fees:[5,7,10],
         cash:100, firstGuests:7, guests:10, rumorBoost:2, stockLimit:12,
+        firstGuestDelay:3, guestInterval:6,
         hireDay:2, hireFees:[0,100,240], reserve:16, herbs,
     };
 }
 export const settings=defaults();
+
+// 存下当局实际使用的完整参数。读档继续走 applySettings 的范围和字段校验。
+export function settingsSnapshot(){
+    const s=settings;
+    const 药材:Record<string,{进价:number,初始库存:number}>={};
+    for(const name of Object.keys(s.herbs)){
+        const h=s.herbs[name];
+        药材[name]={进价:h.cost,初始库存:h.initial};
+    }
+    return {
+        移动速度:{掌柜:s.keeperSpeed,伙计:s.helperSpeed,顾客:s.guestSpeed,离店:s.exitSpeed},
+        制作秒数:{包药:s.duration[0],装贴:s.duration[1],煎药:s.duration[2]},
+        加工费:{药包:s.fees[0],香贴:s.fees[1],代煎:s.fees[2]},
+        经营:{启动资金:s.cash,首日客数:s.firstGuests,每日客数:s.guests,
+            首客等待秒数:s.firstGuestDelay,进店间隔秒数:s.guestInterval,
+            小道消息影响单数:s.rumorBoost,每味库存上限:s.stockLimit},
+        雇工:{开放日:s.hireDay,抓药伙计:s.hireFees[1],熟练伙计:s.hireFees[2],保留资产:s.reserve},
+        药材,
+    };
+}
 
 function dict(value:unknown,key:string):Record<string,unknown> {
     if(!value || typeof value!=='object' || Array.isArray(value)) throw Error(key+'须为对象');
@@ -56,6 +77,8 @@ export function applySettings(input:unknown):string {
         next.cash=day('启动资金',next.cash,0,99999);
         next.firstGuests=day('首日客数',next.firstGuests,1,20);
         next.guests=day('每日客数',next.guests,1,20);
+        next.firstGuestDelay=day('首客等待秒数',next.firstGuestDelay,0,60,false);
+        next.guestInterval=day('进店间隔秒数',next.guestInterval,0,60,false);
         next.rumorBoost=day('小道消息影响单数',next.rumorBoost,0,3);
         next.stockLimit=day('每味库存上限',next.stockLimit,2,99);
         next.hireDay=hire('开放日',next.hireDay,1,999);

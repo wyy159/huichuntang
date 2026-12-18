@@ -274,29 +274,53 @@ async function test(send, url, output) {
         tick(2.5);
         if(!h.cabinetView.node.activeInHierarchy)throw Error('未打开药柜');
     });
+    // 在实际屏幕尺寸下，把 UI 节点的局部落点投影到浏览器的 CSS 像素。
+    const cabinetPoint=(pick,index=0,dy=0)=>run(`h=>{
+        const cc=window.cc,canvas=cc.game.canvas,rect=canvas.getBoundingClientRect();
+        const node=(${pick})(h.cabinetView,${index});
+        if(!node?.activeInHierarchy)throw Error('药柜节点不可点击 '+node?.name);
+        const world=node.getComponent(cc.UITransform).convertToWorldSpaceAR(new cc.Vec3(0,${dy},0));
+        const point=h.node.getComponent(cc.Canvas).cameraComponent.worldToScreen(world);
+        if(!(point.x>=0&&point.x<canvas.width&&point.y>=0&&point.y<canvas.height))
+            throw Error('药柜点击点超出画布 '+node.name);
+        return [rect.left+point.x*rect.width/canvas.width,rect.bottom-point.y*rect.height/canvas.height];
+    }`);
+    const cabinetMouse=async (...args)=>mouse(...await cabinetPoint(...args));
+    const stackAt=(c,j)=>c.stacks[j];
+    const pileAt=j=>cabinetMouse(stackAt,j,13);
     // 逐页检查可见的模型、文字和退药热区，翻页时上一页不能残留药堆。
     const paperState=()=>run(h=>{
-        const c=h.cabinetView;
+        const cc=window.cc,c=h.cabinetView;
         const ids=c.visibleIds;
-        if(c.stacks.filter(n=>n.active).length!==ids.length || c.paperHint.node.active!==!ids.length)
+        const multiple=c.selected.filter(n=>n>0).length>3;
+        if(c.prevPage.active!==multiple||c.nextPage.active!==multiple)
+            throw Error('纸托两侧箭头显隐与药味数不符');
+        if(c.stacks.length!==3 || c.stacks.filter(n=>n.active).length!==ids.length || c.paperHint.node.active!==!ids.length)
             throw Error('包药纸空态或热区未更新');
         const total=c.model.paperPiles.flat().filter(n=>n.active).length;
         if(total!==ids.reduce((sum,id)=>sum+c.selected[id],0))throw Error('包药纸模型跨页残留');
         return ids.map((id,j)=>{
             const stack=c.stacks[j],label=c.counts[j].node;
-            const x=(j-(ids.length-1)/2)*[0,0,120,120,120,112.8,94][ids.length];
-            if(!stack.active || stack.position.x!==x || stack.position.y!==-219 ||
-                label.parent!==stack || label.position.x!==0 || label.position.y!==-36)
+            const width=c.stacks[0].getComponent(cc.UITransform).width;
+            const x=(j-(ids.length-1)/2)*width*(ids.length===2?1.35:1);
+            if(!stack.active || stack.parent!==c.paperHint.node.parent ||
+                Math.abs(stack.position.x-x)>1e-6 || stack.position.y!==0 ||
+                label.parent!==stack || label.position.x!==0 || label.position.y!==-27)
                 throw Error('退药热区和份数未对齐 '+id);
             const units=c.model.paperPiles[id].filter(n=>n.active);
             const center=key=>{
                 const values=units.map(n=>n.position[key]);
                 return (Math.min(...values)+Math.max(...values))/2;
             };
-            // 五味等分 564 会出现小数坐标，允许浮点相加取中点产生的舍入误差。
-            const dx=center('x')-x,dy=center('y')+202;
+            const dx=center('x')-x,dy=center('y')-13;
             if(units.length!==c.selected[id] || !(Math.hypot(dx,dy)<1e-6))
                 throw Error('药堆未居中 '+id+' ('+dx+', '+dy+')');
+            // 两套局部坐标一致时，仍可能因正交相机和 Overlay 的缩放差异出现屏幕偏移。
+            const spot=stack.getComponent(cc.UITransform).convertToWorldSpaceAR(new cc.Vec3(0,13,0));
+            const hit=h.node.getComponent(cc.Canvas).cameraComponent.worldToScreen(spot);
+            const pile=cc.Vec3.transformMat4(new cc.Vec3(),new cc.Vec3(x,13,141),units[0].parent.worldMatrix);
+            const image=c.model.camera.worldToScreen(pile);
+            if(!(Math.hypot(hit.x-image.x,hit.y-image.y)<1))throw Error('药堆投影与退药热区不符 '+id);
             return [id,c.selected[id]];
         });
     });
@@ -304,17 +328,17 @@ async function test(send, url, output) {
     assert.deepEqual(await paperState(),[]);
     await shot('cabinet');
     // 1600 × 900 下实际点击四角药签和屉内药材和纸上药堆。
-    for(const [x,y,id] of [[510,177,6],[1090,177,11],[510,513,0],[1090,513,3]]){
-        await mouse(x,y);
+    for(const id of [6,11,0,3]){
+        await cabinetMouse((c,i)=>c.names[i].node,id);
         await until('点击药签 '+id,async()=>await run(h=>h.cabinetView.opened)===id,3000);
         await wait(650);
-        await mouse(x,y+13);
+        await cabinetMouse(c=>c.herbHit);
         assert.equal(await run(h=>h.cabinetView.selected.reduce((a,b)=>a+b,0)),1);
         if(id===6)await shot('flower');
         assert.deepEqual(await paperState(),[[id,1]]);
-        await mouse(800,703);
+        await pileAt(0);
         assert.equal(await run(h=>h.cabinetView.selected.reduce((a,b)=>a+b,0)),0);
-        await mouse(x,y+75);
+        await cabinetMouse(c=>c.trayFace);
         await until('推回药屉',()=>run(h=>h.cabinetView.opened===-1&&!h.cabinetView.model.tray.active),3000);
     }
     const trial=await run((h,tap)=>{
@@ -342,24 +366,44 @@ async function test(send, url, output) {
             tap(c.drawers[${six[i][0]}]);c.update(.4);
             for(let j=0;j<${six[i][1]};j++)tap(c.herbHit);
         }`);
-        assert.deepEqual(await paperState(),six.slice(0,i+1));
+        assert.deepEqual(await paperState(),six.slice(Math.floor(i/3)*3,i+1));
     }
     await run((h,tap)=>{const c=h.cabinetView;tap(c.trayFace);c.update(.4)});
-    await shot('paper-six');
+    await shot('paper-page2');
     await run((h,tap)=>{
         const c=h.cabinetView;
         tap(c.drawers[10]);c.update(.4);tap(c.herbHit);
     });
     assert.deepEqual(await paperState(),[[10,1]]);
-    await shot('paper-page2');
-    await mouse(1386,834);
-    await until('纸上翻页',()=>run(h=>h.cabinetView.sheet===0),3000);
-    assert.deepEqual(await paperState(),six);
-    await mouse(1094,703); // 退回第一张纸最右侧的金银花，第二张纸上唯一一味补到原处。
-    assert.deepEqual(await paperState(),[...six.slice(0,5),[10,1]]);
-    assert.ok(await run(h=>!h.cabinetView.page.active));
-    await mouse(506,769); // 点击左端数量文字也退回对应药材。
-    assert.deepEqual(await paperState(),[[0,1],...six.slice(1,5),[10,1]]);
+    await shot('paper-page3');
+    await cabinetMouse(c=>c.nextPage);
+    await until('纸上回到首页',()=>run(h=>h.cabinetView.sheet===0),3000);
+    assert.deepEqual(await paperState(),six.slice(0,3));
+    await cabinetMouse(c=>c.prevPage);
+    await until('纸上从首页回到末页',()=>run(h=>h.cabinetView.sheet===2),3000);
+    assert.deepEqual(await paperState(),[[10,1]]);
+    await cabinetMouse(c=>c.prevPage);
+    await until('纸上左翻到第二页',()=>run(h=>h.cabinetView.sheet===1),3000);
+    assert.deepEqual(await paperState(),six.slice(3));
+    await cabinetMouse(c=>c.prevPage);
+    await until('纸上左翻到首页',()=>run(h=>h.cabinetView.sheet===0),3000);
+    assert.deepEqual(await paperState(),six.slice(0,3));
+    await cabinetMouse(c=>c.nextPage);
+    await until('纸上右翻到第二页',()=>run(h=>h.cabinetView.sheet===1),3000);
+    assert.deepEqual(await paperState(),six.slice(3));
+    await pileAt(2); // 退回第二页最右侧的金银花，第三页唯一一味补到原处。
+    assert.deepEqual(await paperState(),[...six.slice(3,5),[10,1]]);
+    await pileAt(2);
+    assert.deepEqual(await paperState(),six.slice(3,5));
+    for(let n=3;n>=0;n--){
+        await pileAt(1);
+        assert.deepEqual(await paperState(),n?[[7,1],[4,n]]:[[7,1]]);
+    }
+    await pileAt(0); // 第二页清空，应自动回到首页并收起左右箭头。
+    assert.deepEqual(await paperState(),six.slice(0,3));
+    assert.ok(await run(h=>!h.cabinetView.prevPage.active&&!h.cabinetView.nextPage.active));
+    await cabinetMouse(c=>c.counts[0].node); // 点击左端数量文字也退回对应药材。
+    assert.deepEqual(await paperState(),[[0,1],...six.slice(1,3)]);
     await run((h,tap,tick)=>{
         const c=h.cabinetView;
         tap(c.clearButton);tap(c.drawers[0]);tap(c.herbHit);tap(c.herbHit);
@@ -377,7 +421,8 @@ async function test(send, url, output) {
     await send('Emulation.setDeviceMetricsOverride',{width:896,height:414,deviceScaleFactor:1,mobile:true});
     await wait(500);
     await shot('paper-phone');
-    await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:414,y:323}]});
+    const [pileX,pileY]=await cabinetPoint(stackAt,0,13);
+    await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:pileX,y:pileY}]});
     await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
     await until('横屏退回白芍',()=>run(h=>h.cabinetView.selected[0]===1),3000);
     assert.deepEqual(await paperState(),[[0,1],[1,1]]);
@@ -387,9 +432,9 @@ async function test(send, url, output) {
     });
     await send('Emulation.setDeviceMetricsOverride',{width:1600,height:900,deviceScaleFactor:1,mobile:false});
     await wait(500);
-    await mouse(725,703); // 正开陈皮屉时退回白芍。
+    await pileAt(0); // 正开陈皮屉时退回白芍。
     assert.deepEqual(await paperState(),[[0,1],[1,1]]);
-    await mouse(875,703);
+    await pileAt(1);
     assert.deepEqual(await paperState(),[[0,1]]);
     await run((h,tap)=>{
         const c=h.cabinetView;

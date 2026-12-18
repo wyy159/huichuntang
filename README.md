@@ -2,7 +2,24 @@
 
 [后续开发任务](design/回春堂后续开发任务.md) 包含建议开发顺序、各项完成标准及待定玩法。
 
-双击 [Play.cmd](Play.cmd) 启动本地 Web 版，保持服务窗口打开。也可以运行 `node tools/preview.cjs --no-open` 后访问 [本地试玩](http://127.0.0.1:18737/index.html)。运行需要 Node.js，建议横屏。**已保存的铺面布局会保留，刷新页面会从第一天重新经营。**
+双击 [Play.cmd](Play.cmd) 启动本地 Web 版，保持服务窗口打开。也可以运行 `node tools/preview.cjs --no-open` 后访问 [本地试玩](http://127.0.0.1:18737/index.html)。运行需要 Node.js，建议横屏。第一次进入直接从第 1 日清晨开始。已有存档时，点「继续经营」接着上次的进度玩。
+
+## 经营存档
+
+在药铺或闭店账本点「存档」，也可以按 **M**。打开存档面板时，营业和制作倒计时都会暂停。**本机有 1 个自动档和 3 个手动档。** 想保留某一天的开局，清晨先存入一个空的手动档，再去采购或布置药铺。
+
+| 你想做什么 | 操作与结果 |
+| --- | --- |
+| 接着上次玩 | 启动时点「继续经营」，读取自动档。进退货结清、接单、交药、换日等关键变化会自动保存。制作期间每 2 秒补存一次，页面转入后台时也会尝试保存。 |
+| 回到之前的进度 | 在启动页或存档面板选择手动档读取。**确认读档后会覆盖自动档。** 想保留当前进度，可先另存到其他栏位。自动保存不会改写手动档。 |
+| 整理手动档 | 可在存档面板写入、覆盖或删除手动档。覆盖和删除前会再次确认。 |
+| 重新经营 | 选「重新开局」并确认覆盖自动档。新局从第 1 日开始，沿用当前甲乙两图和静音偏好，保留所有手动档。 |
+
+读档后，清晨和营业中回到铺内，闭店后回到账本。当天的小道消息、客人顺序和预约不变，现银、库存、伙计、手记进度和已结算的收支都按存档恢复。各档还保留当时的经营参数和已保存的甲乙两图。
+
+**营业中也能接着做。** 抓到一半的药材按单保留，读档后回到百子柜可接着抓。台上和炉上的药按保存时的剩余秒数继续制作，离线期间不计时。已取走的汤药可以直接交付。药市未结清的购物篮和布置界面未点「保存并启用」的改动不会写入存档。
+
+存档只保存在当前浏览器的本站数据里，暂不支持云同步或导入导出。请用相同的浏览器和地址打开，换端口或把 `127.0.0.1` 改成 `localhost` 会看到另一组数据。自动档损坏时可从上一份有效备份恢复。**清除站点数据会一并删除存档和本机备份。**
 
 ## 网格建造
 
@@ -17,24 +34,24 @@
 
 ## 快速调参
 
-用 `Play.cmd` 试玩时，只需修改 [settings.json](build-templates/web-mobile/settings.json) 里的数字，保存后刷新网页即可生效，无需重新构建。刷新后掌柜手记重新计数，布置类任务根据启用的布局重新记录。若旧版试玩服务仍在运行，先关掉旧窗口再双击 `Play.cmd`。
+用 `Play.cmd` 试玩时，修改 [settings.json](build-templates/web-mobile/settings.json) 里的数字，保存文件后**刷新网页并选「重新开局」**即可使用新参数，无需重新构建。「继续经营」和读取手动档都沿用存档里的参数。若旧版试玩服务仍在运行，先关掉旧窗口再双击 `Play.cmd`。
 
-| 想调整的内容 | 配置位置 | 默认值 |
+| 想调整的内容 | 配置位置 | 当前 Web 试玩配置 |
 | --- | --- | --- |
-| 人物走路快慢 | 移动速度 | 掌柜 5、伙计 4、顾客 2.6、离店 2.9 |
+| 人物走路快慢 | 移动速度 | 掌柜 4、伙计 4、顾客 2.6、离店 2.9 |
 | 工作站耗时 | 制作秒数 | 包药 2.5 秒、装贴 2.5 秒、煎药 20 秒 |
-| 每单毛利 | 加工费 | 药包 5 文、香贴 7 文、代煎 10 文 |
+| 每单毛利 | 加工费 | 药包 10 文、香贴 17 文、代煎 20 文 |
 | 开局与每日需求 | 经营 | 启动资金 100 文，首日 7 位、次日起每日 10 位，小道消息影响 2 单，每味库存上限 12 份 |
 | 招募时机与成本 | 雇工 | 第 2 日开放，抓药伙计 100 文、熟练伙计 240 文，保留资产 16 文 |
 | 每味药的进价、开局赠量 | 药材 | 分别设置 30 味药的进价和初始库存 |
 
-每单售价 = 实际耗药进价合计 + 该品类加工费。例如春和散用白芍两份和陈皮一份，成本 14 文，药包加工费为 5 文时售价 19 文。把「加工费」下的「药包」改成 3，售价就变为 17 文。默认首日全部成交的毛利为 3 × 5 + 2 × 7 + 2 × 10 = 49 文。
+每单售价 = 实际耗药进价合计 + 该品类加工费。以当前 Web 配置为例，春和散用白芍两份和陈皮一份，成本 14 文，加上药包加工费 10 文，售价为 24 文。首日七单全部成交的毛利为 3 × 10 + 2 × 17 + 2 × 20 = 104 文。
 
 Cocos 构建 Web 版时将配置复制到 `build/web-mobile/settings.json`。独立部署时使用部署目录中的配置。编辑器预览使用 [Settings.ts](assets/scripts/Settings.ts) 的内置默认值。Web 版缺少的字段采用默认值，配置读取或校验失败时整份回退。各字段的可填范围和示例见[调参指南](design/经营参数.md)。
 
 ## 每日经营
 
-左上角显示天数和阶段。院景、屋瓦和窗灯随清晨、白天和傍晚变色。每天按客数推进，不限时。下文以默认配置为例。
+左上角显示天数和阶段。院景、屋瓦和窗灯随清晨、白天和傍晚变色。每天按客数推进，不限时。下文以当前 Web 试玩配置为例。
 
 ### 掌柜手记
 
@@ -80,7 +97,7 @@ Cocos 构建 Web 版时将配置复制到 `build/web-mobile/settings.json`。独
 
 #### 暂停与雇工
 
-点「暂停营业」、打开手记或查看药材簿会暂停煎药。第二天起，手里没有在办药单时可点「伙计」招一人。抓药伙计会取料、送到工作站，熟练伙计还可取汤和交药。雇工一次付清，进修只补差价，支付后现银与存货进价合计需至少保留 16 文。
+点「暂停营业」、打开手记、药材簿或存档面板都会暂停煎药。第二天起，手里没有在办药单时可点「伙计」招一人。抓药伙计会取料、送到工作站，熟练伙计还可取汤和交药。雇工一次付清，进修只补差价，支付后现银与存货进价合计需至少保留 16 文。
 
 ### 闭店经营
 
@@ -97,16 +114,20 @@ Cocos 构建 Web 版时将配置复制到 `build/web-mobile/settings.json`。独
 
 ## 百子柜与抓药
 
-掌柜亲自抓药时，接单后点击箭头指向的百子柜。点药名拉开抽屉，点屉内药材取一份，点纸上的药堆或份数退回一份。每页最多六味，超过六味可在「确认抓药」下方翻页。核对通过后才扣库存。中途点「回药铺」可暂存本单已取的份数，换单后再回来可以接着抓。炉上有药时，百子柜左侧也会显示倒计时或煎好提示。
+接单后点击箭头指向的百子柜。横屏时药柜在左，药单、包药纸和操作按钮在右。点药名拉开抽屉，点屉内药材取一份，点屉面收回。药单里的「1/2 份」表示已取一份、需要两份，取齐的药味变为绿色。
+
+点包药纸上的药堆或份数可退回一份。每页最多三味，取到第四味会自动翻到新页。点纸托左右两侧的小箭头可循环翻页，退到三味以内时箭头自动收起。取错或多取的药味会标红，点「确认抓药」会翻到需要退药的那一页。核对通过后才扣库存。中途点「回药铺」可暂存本单已取的份数，换单后再回来可以接着抓。炉上有药时，药单下方会显示倒计时或煎好提示。
 
 - [药单板和托盘模型](artSource/cabinet/PaperProps.blend) 已打包纸面材质。重新制作时从项目根目录运行 `python artSource/cabinet/desk.py <Blender可执行文件路径>`，使用 Blender 4.5、Pillow、NumPy 和系统楷体。可用环境变量 `KAI_FONT` 指定楷体路径。输出为 `assets/resources/hall/desk.json` 与 `desk-paint.png`。
-- 药单纸面中心是 (466, 88)，包药纸中心是 (0, -219)。[场景生成脚本](tools/makeScene.cjs) 定义文字和热区，[Cabinet.ts](assets/scripts/Cabinet.ts) 按本页药味数居中排列热区，[DrawerModel.ts](assets/scripts/DrawerModel.ts) 按同一组热区位置摆放药堆和阴影。
+- [柜面布局](assets/scripts/CabinetLayout.ts) 统一管理柜体比例、抽屉和右栏坐标。[场景生成脚本](tools/makeScene.cjs) 与[抓药面板](assets/scripts/Cabinet.ts) 共用这组尺寸。[模型脚本](assets/scripts/DrawerModel.ts) 在加载时分离药单和纸托网格，药堆与退药热区共享局部坐标。
 
 ## 代码入口
 
 | 文件 | 当前职责 |
 | --- | --- |
 | [Settings.ts](assets/scripts/Settings.ts) | 读取和校验 Web 配置，为编辑器和缺省字段提供默认值。 |
+| [SaveBook.ts](assets/scripts/SaveBook.ts) | 管理本机自动档、手动档和备份，读取时校验存档数据。 |
+| [SavePanel.ts](assets/scripts/SavePanel.ts) 和 [saves.cjs](tools/saves.cjs) | 前者处理继续经营、存读档与重新开局，后者生成面板和确认框。 |
 | [Day.ts](assets/scripts/Day.ts) | 营业阶段、客数、药材目录、预留与出库、各单进度、工作站计时、收支、早客与跨日预约。与引擎无关。 |
 | [Rumor.ts](assets/scripts/Rumor.ts) | 每天生成一次消息和订单序列，保留回访客人与早客的方笺。 |
 | [Journal.ts](assets/scripts/Journal.ts) 和 [journal.cjs](tools/journal.cjs) | 前者按经营进度更新目标、记录完成日，后者生成手记面板和左上角提示。 |
@@ -173,6 +194,7 @@ Hall (场景)
       │  ├─ MorningSign / StreetNews / Rumor  清晨小道消息
       │  ├─ JournalButton        掌柜手记入口、完成数和提示
       │  ├─ LayoutButton         清晨和闭店时布置药铺
+      │  ├─ SaveButton           经营存档入口
       │  ├─ MarketButton / MorningTip  采购、早客和盘点
       │  ├─ DayBadge             暂停和继续营业
       │  ├─ NoticeToast          短提示条（默认隐藏）
@@ -185,6 +207,7 @@ Hall (场景)
       ├─ Closing                 闭店账本、晨间消息回看与交易明细
       ├─ Journal                 手记卷目、任务进度和完成日期
       ├─ Layout                  铺面编辑、甲乙两图、里程、微调和确认框
+      ├─ Saves                   继续经营、手动档与重新开局
       ├─ Phase                   左上角阶段和日月图标
       ├─ CabinetPanel            百子柜、抓药纸和煎药提示 CabinetHeat
       ├─ StockPanel              药材簿和当前库存
@@ -201,7 +224,7 @@ Hall (场景)
 | 牌子 / 按钮的底板颜色、圆角、投影、描边 | 选中节点，在 Inspector 的 **Badge** 组件里改 `fill`、`radius`（0 为自动）、`shadow`、`bordered`。编辑器会立即重绘 |
 | 牌子大小 / 位置 | 改节点的 **UITransform** 尺寸或拖动位置；`Badge` 会自动按新尺寸重绘 |
 | 文字内容 / 字号 / 颜色 / 粗细 | 展开节点，选中子节点 **Label**，改 Label 组件的 `String`、`Font Size`、`Color`、`Is Bold` |
-| 面板内部布局 | 先激活 `Market`、`Closing`、`Journal`、`OffersPanel`、`OrderPanel`、`StockPanel` 等面板，再拖动其子节点 |
+| 面板内部布局 | 先激活 `Market`、`Closing`、`Journal`、`Layout`、`Saves`、`OffersPanel`、`OrderPanel`、`StockPanel` 等面板，再拖动其子节点 |
 | 相机 / 院景视野 | 选中 `World/SpringCamera`，预览正交机位。运行时按 `Hall.layout()` 适配，若改方向需同步重新烘焙 |
 | 角色初始站位 | 改 `Characters/Shopkeeper`、`Helper`、`Guests/Guest1..5` 的位置（运行时角色走动会覆盖） |
 
@@ -210,7 +233,7 @@ Hall (场景)
 1. **Badge 组件**是新增的 `assets/scripts/Badge.ts`，它替代原来 `Hall.ts` 里的 `tag()` 画底板逻辑，投影、金色描边和圆角公式与原版一致，因此编辑器里看到的就是运行时的样子。
 2. 节点下的 **Label** 子节点只负责显示文字。像现银、人数、提示语、账簿明细这些内容运行时会由脚本刷新，在编辑器里改长文本的换行/排版建议以字号、宽度和位置为主。
 3. 牌子左侧的小图标（铜钱、客人、药柜、雇员、暂停、音量、药炉）由 `Media.icon()` 按 `assets/resources/icons/*.png` 在运行时生成，场景里没有对应的 Sprite 节点，这是正常现象；底下的 Label 位置已经为图标留好空位。
-4. 当前版本 `Market`、`Closing`、`Journal`、`OffersPanel`、`OrderPanel`、`StockPanel` 在场景里默认隐藏，`HUD` 默认显示，方便一打开就看到整套营业界面。
+4. 当前版本 `Market`、`Closing`、`Journal`、`Layout`、`Saves`、`OffersPanel`、`OrderPanel`、`StockPanel` 在场景里默认隐藏，`HUD` 默认显示，方便一打开就看到整套营业界面。
 
 ## Hall.ts 的挂载关系
 
@@ -226,6 +249,7 @@ Hall (场景)
 | `marketPanel` / `ledgerPanel` / `offersPanel` / `orderPanel` / `stockPanel` | `Overlay` 下 Market、Closing、OffersPanel、OrderPanel、StockPanel |
 | `journalPanel` / `journalButton` | `Overlay/Journal` 与 `HUD/JournalButton` |
 | `layoutPanel` / `layoutButton` | `Overlay/Layout` 与 `HUD/LayoutButton`。闭店入口为 `Overlay/Closing/Layout` |
+| `savePanel` / `saveButton` | `Overlay/Saves` 与 `HUD/SaveButton`。闭店入口为 `Overlay/Closing/Save` |
 | `rumorLabel` / `cabinetHeat` | `HUD/MorningSign/StreetNews/Rumor` 与 `CabinetPanel/CabinetHeat` 的 Label |
 | `hint`、`status`、`score`、`hire`、`mute`、`helperTag`、`clock`、`notice`、`action`、`stockLabel`、`stove`、`post` | HUD 下对应牌子里的 `Label` |
 | `slips[]` / `guestTags[]` | `HUD/Slips/Slip1..3` 的 Label、`HUD/GuestTags/GuestTag1..5` 的 Label |
